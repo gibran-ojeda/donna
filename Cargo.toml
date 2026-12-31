@@ -1,7 +1,10 @@
 [package]
 name = "emily"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+description = "Escucha tus reuniones, las transcribe en tu compu y guarda el texto en tiempo real."
+license = "Apache-2.0"
+publish = false
 
 [lib]
 name = "emily"
@@ -18,13 +21,44 @@ name = "emily-cli"
 path = "src/bin/emily-cli.rs"
 test = false
 
+# Deja que un agente local lea las transcripciones.
+[[bin]]
+name = "emily-mcp"
+path = "src/bin/emily-mcp.rs"
+test = false
+
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
 flate2 = "1.2"
 hound = "3.5"
+realfft = "3.5"
+serde_json = "1"
 tinyasr = { path = "../tinyasr" }
+tract-onnx = "0.23"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
+rfd = { version = "0.18", default-features = false } # la ventana de Windows para elegir carpeta
 wasapi = "0.29"
 windows-core = "0.101" # misma versión que usa wasapi
 
 [profile.release]
 lto = "thin"
+strip = true # sin esto, los tres .exe pesan el triple
+
+# Las reglas están explicadas en CONTRIBUTING.md. `revisar.sh` trata cada aviso como error.
+[lints.rust]
+unsafe_code = "deny" # solo se permite en src/windows.rs
+unused = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+cognitive_complexity = "warn" # máximo 15, en clippy.toml
+missing_errors_doc = "allow" # los errores se explican en su mensaje, para quien usa Emily

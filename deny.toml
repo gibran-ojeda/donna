@@ -1,0 +1,21 @@
+# Reglas para las librerías de terceros. Las revisa `cargo deny check`.
+[graph]
+targets = ["x86_64-pc-windows-gnu"]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Todas permiten usar, modificar y redistribuir junto con Apache 2.0.
+allow = ["Apache-2.0", "MIT", "ISC", "Zlib", "Unicode-3.0", "OFL-1.1", "Ubuntu-font-1.0"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# Emily no se conecta a internet: el audio y el texto se quedan en la compu.
+deny = ["reqwest", "hyper", "ureq", "curl", "tokio", "native-tls", "rustls", "tungstenite"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

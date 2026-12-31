@@ -3,18 +3,21 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use emily::audio::{self, Estado, Res};
+use emily::Res;
+use emily::audio::{self, Estado};
 use emily::motor::{Aviso, Motor, Opciones};
 
 const AYUDA: &str = "\
 Uso: emily-cli [opciones]    Transcribe hasta que presiones Enter
      emily-cli microfono     Muestra qué apps tienen abierto el micrófono
 
-  --salida ARCHIVO   Transcripción nueva (por defecto, transcripciones/<fecha>.txt)
+  --salida ARCHIVO   Transcripción nueva (por defecto, <fecha>.txt en la carpeta elegida)
   --idioma auto|es|en  Idioma; auto lo reconoce en cada frase (por defecto, auto)
   --nombres A,B      Nombres, apodos o términos que debe reconocer mejor
   --apps A,B         Apps que activan el micrófono (por defecto, Teams y Chrome)
+  --microfono auto|abierto  Solo en reuniones, o siempre (por defecto, lo elegido en la barrita)
   --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
+  --huella ARCHIVO   Modelo de huella de voz (por defecto, modelos/voxceleb_CAM++.onnx)
   --segundos N       Termina solo después de N segundos
   --wav PREFIJO      Guarda también el audio: PREFIJO-compu.wav y PREFIJO-microfono.wav";
 
@@ -32,7 +35,15 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Optio
             "--idioma" => o.idioma = valor()?,
             "--nombres" => o.nombres = lista(&valor()?),
             "--apps" => o.apps = lista(&valor()?),
+            "--microfono" => {
+                o.microfono_abierto = match valor()?.as_str() {
+                    "auto" => false,
+                    "abierto" => true,
+                    otro => return Err(format!("--microfono es auto o abierto, no {otro}").into()),
+                }
+            }
             "--modelos" => o.modelos = valor()?.into(),
+            "--huella" => o.huella = valor()?.into(),
             "--segundos" => segundos = Some(valor()?.parse()?),
             "--wav" => o.wav = Some(valor()?),
             _ => return Err(format!("no conozco la opción {opcion}\n\n{AYUDA}").into()),
@@ -42,7 +53,7 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Optio
 }
 
 fn mostrar_microfonos() -> Res<()> {
-    let _com = windows_core::init_mta()?;
+    windows_core::init_mta()?;
     let usos = audio::apps_con_microfono(&wasapi::DeviceEnumerator::new()?)?;
     if usos.is_empty() {
         println!("Ninguna app tiene abierto el micrófono.");
@@ -54,7 +65,6 @@ fn mostrar_microfonos() -> Res<()> {
 }
 
 fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
-    let salida = o.salida.clone();
     let (tx, rx) = mpsc::channel();
     let motor = Motor::iniciar(o, move |a| drop(tx.send(a)));
     std::thread::spawn(move || {
@@ -69,18 +79,19 @@ fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
             Aviso::Escuchando if segundos.is_none() => eprintln!("Transcribiendo. Presiona Enter para terminar."),
             Aviso::Escuchando => eprintln!("Transcribiendo."),
             Aviso::Estado(p, Estado::Escuchando { dispositivo, app }) => {
-                eprintln!("{p:?}: {dispositivo}{}", app.map(|a| format!(" (lo abrió {a})")).unwrap_or_default());
+                eprintln!("{p:?}: {dispositivo}{}", app.map_or_else(String::new, |a| format!(" (lo abrió {a})")));
             }
             Aviso::Estado(p, estado) => eprintln!("{p:?}: {estado:?}"),
+            Aviso::Problema(p, Some(problema)) => eprintln!("{p:?}: {problema:?}"),
+            Aviso::Problema(p, None) => eprintln!("{p:?}: el texto ya va bien"),
             Aviso::Linea(l) => println!("{l}"),
             Aviso::Parcial(..) => {}
             Aviso::Fin(r) => {
-                r?;
+                eprintln!("Guardado en {}", r?.display());
                 break;
             }
         }
     }
-    eprintln!("Guardado en {}", salida.display());
     Ok(())
 }
 

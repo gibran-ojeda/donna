@@ -1,0 +1,11 @@
+Emily: transcribe tus reuniones en vivo, en tu propia compu.
+
+1. Descomprime todo el .zip en una carpeta tuya. No separes emily.exe de la carpeta "modelos".
+2. Abre emily.exe. Si Windows dice que protegió tu PC, es porque el programa no está firmado:
+   elige "Más información" y luego "Ejecutar de todas formas".
+3. Presiona el botón rojo. La primera vez te pregunta dónde guardar las transcripciones.
+
+emily-mcp.exe es para conectar un agente, como Claude. emily-cli.exe es la versión para la terminal.
+Cómo usarlos: https://github.com/gibran-ojeda/emily
+
+Avisa a los demás antes de grabar una reunión.
