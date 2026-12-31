@@ -1,18 +1,62 @@
-#!/bin/sh
-# Desde WSL: ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md. Si algo falla, no se integra.
-set -e
+#!/bin/bash
+# Desde WSL: ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md y deja el resultado en reportes/.
+set -eo pipefail
 cd "$(dirname "$0")"
-docker build -q -t emily-build - < Dockerfile
-docker run --rm \
-  -v "$PWD:/tech/emily" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
-  -v emily-compilado:/compilado -v emily-cargo:/usr/local/cargo/registry \
-  emily-build sh -ec '
+COBERTURA_MINIMA=80
+DUPLICADO_MAXIMO=3
+GITLEAKS=ghcr.io/gitleaks/gitleaks:v8.30.1
+NODE=node:26.12.1-trixie-slim
+COMMIT='^(feat|fix|docs|style|refactor|perf|test|chore|revert|build|ci)(\([a-z0-9][a-z0-9_ -]*\))?: .{10,100}$'
+# Se mide la lógica. Lo que habla con Windows o dibuja no se compila aquí: se prueba a mano.
+SIN_COBERTURA='(registry|rustc|tinyasr)'
+
+en_docker() {
+  docker run --rm -v "$PWD:/tech/emily" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
+    -v emily-compilado:/compilado -v emily-cargo:/usr/local/cargo/registry emily-build "$@"
+}
+
+revisar() {
+  echo "== commits"
+  if git log main..HEAD --format=%s | grep -vE "$COMMIT"; then
+    echo "Esos asuntos no siguen el formato."
+    return 1
+  fi
+
+  echo "== secretos"
+  docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS" git /repo --no-banner --redact
+  git ls-files | grep -E '^(transcripciones|reportes)/|\.wav$' && return 1
+
+  echo "== duplicado"
+  docker run --rm -v "$PWD/src:/src:ro" "$NODE" npx --yes jscpd@4.0.5 /src --threshold "$DUPLICADO_MAXIMO" --reporters console
+
+  mkdir -p dist
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File pruebas/voces.ps1 dist/voces
+  docker build -q -t emily-build - < Dockerfile
+  en_docker bash -eo pipefail -c '
     echo "== formato";   cargo fmt --check
     echo "== calidad";   cargo clippy --release --locked --all-targets -- -D warnings
     echo "== librerías"; cargo deny check
-    echo "== pruebas";   cargo test --release --locked --lib --no-run 2>&1 | tee /tmp/pruebas.log
-    mkdir -p dist
-    cp "$(sed -n "s/.*Executable.*(\(.*\.exe\)).*/\1/p" /tmp/pruebas.log)" dist/pruebas.exe
-    chown -R '"$(id -u):$(id -g)"' dist'
-./dist/pruebas.exe
-echo "Todo en orden."
+
+    echo "== pruebas"
+    # Solo se mide Emily: medir también tinyasr haría lentísimo el modelo.
+    printf "%s\n" "#!/bin/sh" "exec \"\$@\" -C instrument-coverage" > /tmp/medir
+    chmod +x /tmp/medir
+    export RUSTC_WORKSPACE_WRAPPER=/tmp/medir LLVM_PROFILE_FILE=/tmp/c.profraw
+    linux="--release --locked --lib --target x86_64-unknown-linux-gnu --target-dir /compilado/cobertura"
+    cargo test $linux -- --include-ignored
+    prueba=$(cargo test $linux --no-run --message-format json 2>/dev/null | sed -n "s/.*\"executable\":\"\([^\"]*\)\".*/\1/p" | tail -1)
+
+    echo "== cobertura"
+    llvm=$(dirname "$(find "$(rustc --print sysroot)" -name llvm-cov)")
+    "$llvm/llvm-profdata" merge -sparse /tmp/c.profraw -o /tmp/c.profdata
+    "$llvm/llvm-cov" report "$prueba" -instr-profile=/tmp/c.profdata --ignore-filename-regex="$1" | tee /tmp/c.txt
+    awk -v m="$2" "/^TOTAL/ { v = \$10 + 0; ok = v >= m; print \"Líneas cubiertas: \" v \"% (mínimo \" m \"%)\" } END { exit !ok }" /tmp/c.txt
+  ' _ "$SIN_COBERTURA" "$COBERTURA_MINIMA"
+  echo "Todo en orden."
+}
+
+mkdir -p reportes
+reporte="reportes/$(date +%Y-%m-%d-%H%M%S)-$(git branch --show-current | tr / -).txt"
+echo "Reporte: $reporte"
+# En un subproceso con su propio -e: dentro de una tubería, el fallo de un paso debe detener el resto.
+(set -eo pipefail; revisar) 2>&1 | tee "$reporte"

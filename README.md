@@ -45,3 +45,5 @@ Luego abre `dist/emily.exe` y presiona el botón rojo. Deja las carpetas en un d
 Las reglas están en [CONTRIBUTING.md](CONTRIBUTING.md), y las decisiones técnicas, en [notas/plan.md](notas/plan.md).
 
 Emily usa la [licencia Apache 2.0](LICENSE). Los créditos de terceros están en [NOTICE](NOTICE).
+
+*Última actualización: 2026-12-31 — Gibran Ojeda*
