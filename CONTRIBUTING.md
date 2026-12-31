@@ -6,6 +6,8 @@ Antes de cada commit, desde Linux o, en Windows, desde WSL:
 ./revisar.sh
 ```
 
+Si solo cambiaste documentos, basta `./revisar.sh documentos`, que revisa los commits y los secretos.
+
 Si algo falla, el trabajo no está terminado: se corrige, o se dice qué quedó pendiente y por qué. No hace falta saber Rust para usarlo, porque dice qué archivo y qué línea arreglar. El resultado queda en `reportes/`, que no se versiona.
 
 ## Qué revisa
@@ -46,6 +48,10 @@ La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windo
 1. En una rama, cambia `version` en `Cargo.toml` y escribe `notas/versiones/<versión>.md`, que será el texto de la versión.
 2. Abre el PR. GitHub lo revisa, arma el `.zip` y lo prueba en un Windows limpio.
 3. **Al hacer merge a `main`, GitHub publica esa versión sola.** Si la versión no cambió, o algo falla, no publica nada.
+
+**Cambiar solo documentos no compila ni publica nada.** Cuentan como documentos los README, este archivo, `AGENTS.md`, `CLAUDE.md`, `notas/plan.md` y los textos de `notas/versiones/`. En esos PR, GitHub solo revisa los commits y los secretos, y no se sube la versión.
+
+Sí compila lo que parece documento pero llega a quien usa Donna: `src/guia.md`, `notas/LEEME.txt`, `LICENSE`, `NOTICE` y `licencias/`. La lista está en `solo-documentos.sh`; lo que no esté ahí, compila.
 
 En GitHub no hay voces en español, así que ahí no corren las pruebas que transcriben ni la cobertura. Por eso `./revisar.sh` se corre completo, en Windows con WSL, antes de publicar.
 

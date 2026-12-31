@@ -1,4 +1,4 @@
-# Revisa cada PR y arma el .zip. Al llegar a main una versión nueva (la de Cargo.toml), la publica.
+# Revisa cada PR y arma el .zip; si solo cambian documentos, no compila. Al llegar a main una versión nueva (la de Cargo.toml), la publica.
 name: Revisar y publicar
 
 on:
@@ -18,8 +18,37 @@ defaults:
     shell: bash
 
 jobs:
+  cambios:
+    name: Revisar commits y secretos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      compilar: ${{ steps.ver.outputs.compilar }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash revisar.sh documentos
+      - name: Ver si hay que compilar
+        id: ver
+        env:
+          ANTES: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }} # en un PR, HEAD es la mezcla con main
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          compilar=si
+          # Una versión sin publicar siempre se compila, aunque lo último que llegó a main sea un documento.
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null || [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            cambios=$(git diff --name-only --no-renames "$ANTES" HEAD)
+            if [ "$(printf '%s\n' "$cambios" | sh solo-documentos.sh)" = si ]; then compilar=no; fi
+          fi
+          echo "compilar=$compilar" | tee -a "$GITHUB_OUTPUT"
+
+  # Si no hay que compilar, los demás trabajos se omiten, y GitHub cuenta eso como aprobado.
   armar:
     name: Revisar y armar
+    needs: cambios
+    if: needs.cambios.outputs.compilar == 'si'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
