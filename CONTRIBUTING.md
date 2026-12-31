@@ -1,6 +1,6 @@
 # Reglas de desarrollo
 
-Antes de cada commit, desde WSL:
+Antes de cada commit, desde Linux o, en Windows, desde WSL:
 
 ```sh
 ./revisar.sh
@@ -21,11 +21,11 @@ Si algo falla, el trabajo no está terminado: se corrige, o se dice qué quedó 
 | Pruebas | Que lo que funcionaba siga funcionando, incluida una transcripción completa con voces sintéticas. | Todas | `cargo test` |
 | Cobertura | Cuánto de la lógica recorren las pruebas. | 80 % o más | `llvm-cov` |
 
-La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windows. Eso se prueba a mano, y se anota qué se probó. Las pruebas usan las voces Sabina (español) y Zira (inglés) de Windows.
+La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windows. Eso se prueba a mano, y se anota qué se probó. Las pruebas que transcriben usan las voces Sabina (español) y Zira (inglés) de Windows: en Linux se saltan, y con ellas la cobertura.
 
 ## Reglas del código
 
-1. **Nada sale de la compu.** Emily no abre conexiones; `deny.toml` bloquea las librerías de red más comunes. Cualquier excepción se decide antes de programarla, viene apagada y se explica en el README.
+1. **Nada sale de la compu.** Donna no abre conexiones; `deny.toml` bloquea las librerías de red más comunes. Cualquier excepción se decide antes de programarla, viene apagada y se explica en el README.
 2. **Nada privado en el repo ni en los mensajes de error.** Ni transcripciones, ni audio, ni nombres de personas en pruebas o documentos. Para probar se usan voces sintéticas.
 3. **Sin caídas a media reunión.** Un error se maneja o se muestra; no se usa `unwrap`, `expect` ni `panic` fuera de las pruebas.
 4. **`unsafe` solo en `src/windows.rs`.** Es el código donde Rust no puede protegernos. Cada uso explica por qué es correcto.
@@ -38,7 +38,7 @@ La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windo
 
 - Una rama por tarea, con nombre `tipo/descripcion-corta`. Nunca directo en `main`.
 - Los commits son locales. No se hace `push`, ni se abre un PR, ni se borra nada sin que el responsable lo pida.
-- Si un cambio modifica cómo se usa Emily, el README se actualiza en el mismo cambio, junto con la fecha de su última línea.
+- Si un cambio modifica cómo se usa Donna, el README se actualiza en el mismo cambio, en español y en inglés, junto con la fecha de su última línea.
 - Al terminar se reporta qué se hizo, qué se probó, qué reglas no se cumplieron y qué falta.
 
 ## Publicar una versión
@@ -47,7 +47,7 @@ La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windo
 2. Abre el PR. GitHub lo revisa, arma el `.zip` y lo prueba en un Windows limpio.
 3. **Al hacer merge a `main`, GitHub publica esa versión sola.** Si la versión no cambió, o algo falla, no publica nada.
 
-En GitHub no hay voces en español, así que ahí no corren las pruebas que transcriben ni la cobertura. Por eso `./revisar.sh` se corre siempre en local antes del PR.
+En GitHub no hay voces en español, así que ahí no corren las pruebas que transcriben ni la cobertura. Por eso `./revisar.sh` se corre completo, en Windows con WSL, antes de publicar.
 
 ## Commits
 

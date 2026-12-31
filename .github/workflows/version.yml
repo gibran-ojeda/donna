@@ -27,11 +27,11 @@ jobs:
       nueva: ${{ steps.version.outputs.nueva }}
     defaults:
       run:
-        working-directory: emily
+        working-directory: donna
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: emily # tinyasr va junto a esta carpeta
+          path: donna # tinyasr va junto a esta carpeta
           fetch-depth: 0
           persist-credentials: false
       - name: Ver si la versión es nueva
@@ -48,10 +48,10 @@ jobs:
       - run: sh empaquetar.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: emily
+          name: donna
           path: |
-            emily/dist/Emily-*.zip
-            emily/notas/versiones/
+            donna/dist/Donna-*.zip
+            donna/notas/versiones/
           if-no-files-found: error
           retention-days: 7
 
@@ -63,20 +63,20 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: emily
+          name: donna
           path: bajado
       - name: Descomprimir y transcribir unos segundos
         shell: pwsh
         run: |
-          Expand-Archive (Get-Item bajado/dist/Emily-*.zip) C:\prueba
-          Set-Location C:\prueba\Emily
+          Expand-Archive (Get-Item bajado/dist/Donna-*.zip) C:\prueba
+          Set-Location C:\prueba\Donna
           # Sin tarjeta de sonido no hay qué transcribir, pero sí se comprueba que encuentra y carga sus modelos.
-          .\emily-cli.exe --segundos 10 --salida C:\prueba\2026-01-01_00-00-00.txt
-          if ($LASTEXITCODE -ne 0) { throw "emily-cli falló" }
+          .\donna-cli.exe --segundos 10 --salida C:\prueba\2026-01-01_00-00-00.txt
+          if ($LASTEXITCODE -ne 0) { throw "donna-cli falló" }
           if (-not (Test-Path C:\prueba\2026-01-01_00-00-00.txt)) { throw "no guardó la transcripción" }
           $pregunta = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"prueba","version":"1"}}}'
-          $respuesta = $pregunta | .\emily-mcp.exe C:\prueba
-          if ("$respuesta" -notmatch 'serverInfo') { throw "emily-mcp no respondió: $respuesta" }
+          $respuesta = $pregunta | .\donna-mcp.exe C:\prueba
+          if ("$respuesta" -notmatch 'serverInfo') { throw "donna-mcp no respondió: $respuesta" }
 
   publicar:
     name: Publicar
@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: emily
+          name: donna
           path: bajado
       - name: Crear la versión en GitHub
         env:
@@ -97,5 +97,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.armar.outputs.version }}
         run: |
-          gh release create "v$VERSION" bajado/dist/Emily-*.zip \
-            --target "$GITHUB_SHA" --title "Emily $VERSION" --notes-file "bajado/notas/versiones/$VERSION.md"
+          gh release create "v$VERSION" bajado/dist/Donna-*.zip \
+            --target "$GITHUB_SHA" --title "Donna $VERSION" --notes-file "bajado/notas/versiones/$VERSION.md"

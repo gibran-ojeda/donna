@@ -13,7 +13,7 @@ allow = ["Apache-2.0", "MIT", "ISC", "Zlib", "Unicode-3.0", "OFL-1.1", "Ubuntu-f
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
-# Emily no se conecta a internet: el audio y el texto se quedan en la compu.
+# Donna no se conecta a internet: el audio y el texto se quedan en la compu.
 deny = ["reqwest", "hyper", "ureq", "curl", "tokio", "native-tls", "rustls", "tungstenite"]
 
 [sources]

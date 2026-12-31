@@ -1,15 +1,15 @@
-//! Emily en la terminal.
+//! Donna en la terminal.
 
 use std::sync::mpsc;
 use std::time::Duration;
 
-use emily::Res;
-use emily::audio::{self, Estado};
-use emily::motor::{Aviso, Motor, Opciones};
+use donna::Res;
+use donna::audio::{self, Estado};
+use donna::motor::{Aviso, Motor, Opciones};
 
 const AYUDA: &str = "\
-Uso: emily-cli [opciones]    Transcribe hasta que presiones Enter
-     emily-cli microfono     Muestra qué apps tienen abierto el micrófono
+Uso: donna-cli [opciones]    Transcribe hasta que presiones Enter
+     donna-cli microfono     Muestra qué apps tienen abierto el micrófono
 
   --salida ARCHIVO   Transcripción nueva (por defecto, <fecha>.txt en la carpeta elegida)
   --idioma auto|es|en  Idioma; auto lo reconoce en cada frase (por defecto, auto)

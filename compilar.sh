@@ -1,13 +1,13 @@
 #!/bin/sh
-# Desde WSL: ./compilar.sh  ->  deja emily.exe, emily-cli.exe y emily-mcp.exe en dist/
+# ./compilar.sh  ->  deja donna.exe, donna-cli.exe y donna-mcp.exe en dist/
 set -e
 cd "$(dirname "$0")"
-docker build -q -t emily-build - < Dockerfile
+docker build -q -t donna-build - < Dockerfile
 docker run --rm \
-  -v "$PWD:/tech/emily" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
-  -v emily-compilado:/compilado -v emily-cargo:/usr/local/cargo/registry \
-  emily-build sh -ec '
+  -v "$PWD:/tech/donna" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
+  -v donna-compilado:/compilado -v donna-cargo:/usr/local/cargo/registry \
+  donna-build sh -ec '
     cargo build --release --locked
     mkdir -p dist
-    cp /compilado/x86_64-pc-windows-gnu/release/emily*.exe dist/
+    cp /compilado/x86_64-pc-windows-gnu/release/donna*.exe dist/
     chown -R '"$(id -u):$(id -g)"' dist Cargo.lock'
