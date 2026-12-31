@@ -1,18 +1,22 @@
 //! La barrita de Emily.
 #![windows_subsystem = "windows"]
 
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
+use emily::ajustes::Ajustes;
 use emily::audio::Estado;
 use emily::motor::{Aviso, Motor, Opciones, Pista};
+use emily::transcribir::Quien;
 
-const ANCHO: f32 = 500.0;
+const ANCHO: f32 = 532.0;
 const ALTO: f32 = 56.0;
 const ALTO_ABIERTA: f32 = 320.0;
+const ALTO_AJUSTES: f32 = 236.0;
 
 const FONDO: Color32 = Color32::from_rgb(24, 25, 30);
 const BORDE: Color32 = Color32::from_rgb(54, 56, 66);
@@ -61,13 +65,26 @@ enum Fase {
     Guardando,
 }
 
+/// Lo que se ve debajo de la barra.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Nada,
+    Texto,
+    Ajustes,
+    /// La primera vez: dónde guardar.
+    Bienvenida,
+}
+
 struct Barra {
+    ajustes: Ajustes,
+    /// Llega la carpeta que se elija en la ventana de Windows, o `None` si se cancela.
+    eligiendo: Option<mpsc::Receiver<Option<PathBuf>>>,
     fase: Fase,
     motor: Option<Motor>,
     tx: mpsc::Sender<Aviso>,
     rx: mpsc::Receiver<Aviso>,
     idioma: &'static str,
-    abierta: bool,
+    panel: Panel,
     cerrar_al_guardar: bool,
     lineas: Vec<String>,
     parciales: [String; 2],
@@ -80,12 +97,14 @@ impl Barra {
     fn nueva() -> Self {
         let (tx, rx) = mpsc::channel();
         Barra {
+            ajustes: Ajustes::cargar(),
+            eligiendo: None,
             fase: Fase::Lista,
             motor: None,
             tx,
             rx,
             idioma: "auto",
-            abierta: false,
+            panel: Panel::Nada,
             cerrar_al_guardar: false,
             lineas: Vec::new(),
             parciales: Default::default(),
@@ -97,6 +116,7 @@ impl Barra {
 
     fn alternar(&mut self, ctx: &egui::Context) {
         match self.fase {
+            Fase::Lista if self.ajustes.carpeta.is_none() => self.mostrar(ctx, Panel::Bienvenida),
             Fase::Lista => {
                 self.lineas.clear();
                 self.error = None;
@@ -156,6 +176,7 @@ impl Barra {
         if self.motor.is_some() {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
+        self.recibir_carpeta(ctx);
         // Si se cierra a media grabación, primero se guarda lo que falta.
         if self.motor.is_some() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -199,8 +220,9 @@ impl Barra {
 
         self.medidor(ui, "Compu", Pista::Compu, pos2(barra.left() + 168.0, y));
         self.medidor(ui, "Micrófono", Pista::Microfono, pos2(barra.left() + 268.0, y));
-        self.boton_idioma(ui, pos2(barra.right() - 118.0, y));
-        boton_carpeta(ui, pos2(barra.right() - 86.0, y));
+        self.boton_idioma(ui, pos2(barra.right() - 150.0, y));
+        self.boton_carpeta(ui, pos2(barra.right() - 118.0, y));
+        self.boton_ajustes(ui, pos2(barra.right() - 86.0, y));
         self.boton_texto(ui, pos2(barra.right() - 54.0, y));
         boton_cerrar(ui, pos2(barra.right() - 22.0, y));
     }
@@ -221,15 +243,154 @@ impl Barra {
     }
 
     fn boton_texto(&mut self, ui: &mut Ui, centro: Pos2) {
-        let (ayuda, d) = if self.abierta { ("Ocultar texto", -2.5) } else { ("Ver texto", 2.5) };
+        let (ayuda, d) = if self.panel == Panel::Texto { ("Ocultar texto", -2.5) } else { ("Ver texto", 2.5) };
         let r = boton(ui, "texto", centro, 30.0, ayuda);
         let c = r.rect.center();
         ui.painter().line(vec![c + vec2(-5.0, -d), c + vec2(0.0, d), c + vec2(5.0, -d)], Stroke::new(1.6, TEXTO));
         if r.clicked() {
-            self.abierta = !self.abierta;
-            let alto = if self.abierta { ALTO_ABIERTA } else { ALTO };
-            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(ANCHO, alto)));
+            self.alternar_panel(ui.ctx(), Panel::Texto);
         }
+    }
+
+    fn boton_ajustes(&mut self, ui: &mut Ui, centro: Pos2) {
+        let r = boton(ui, "ajustes", centro, 30.0, "Ajustes");
+        let (c, p) = (r.rect.center(), ui.painter());
+        for (y, perilla) in [(-4.0, 3.0), (4.0, -3.0)] {
+            p.line_segment([c + vec2(-7.0, y), c + vec2(7.0, y)], Stroke::new(1.5, TEXTO));
+            p.circle(c + vec2(perilla, y), 2.6, FONDO, Stroke::new(1.5, TEXTO));
+        }
+        if r.clicked() {
+            self.alternar_panel(ui.ctx(), Panel::Ajustes);
+        }
+    }
+
+    fn boton_carpeta(&self, ui: &mut Ui, centro: Pos2) {
+        let carpeta = self.ajustes.transcripciones();
+        let r = boton(ui, "carpeta", centro, 30.0, &format!("Abrir transcripciones\n{}", carpeta.display()));
+        icono_carpeta(ui, r.rect.center());
+        if r.clicked() {
+            let _ = std::fs::create_dir_all(&carpeta);
+            let _ = std::process::Command::new("C:/Windows/explorer.exe").arg(carpeta).spawn();
+        }
+    }
+
+    fn alternar_panel(&mut self, ctx: &egui::Context, panel: Panel) {
+        self.mostrar(ctx, if self.panel == panel { Panel::Nada } else { panel });
+    }
+
+    fn mostrar(&mut self, ctx: &egui::Context, panel: Panel) {
+        self.panel = panel;
+        let alto = match panel {
+            Panel::Nada => ALTO,
+            Panel::Texto => ALTO_ABIERTA,
+            Panel::Ajustes | Panel::Bienvenida => ALTO_AJUSTES,
+        };
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(ANCHO, alto)));
+    }
+
+    fn guardar_ajustes(&mut self) {
+        if let Err(e) = self.ajustes.guardar() {
+            self.error = Some(format!("no se guardaron los ajustes: {e}"));
+        }
+    }
+
+    /// Abre la ventana de Windows para elegir carpeta. Va en otro hilo para no congelar la barra.
+    fn elegir_carpeta(&mut self, ctx: &egui::Context, ventana: &eframe::Frame) {
+        if self.eligiendo.is_some() {
+            return;
+        }
+        let dialogo = rfd::FileDialog::new()
+            .set_title("Dónde guardar las transcripciones")
+            .set_directory(self.ajustes.transcripciones())
+            .set_parent(ventana);
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(dialogo.pick_folder());
+            ctx.request_repaint();
+        });
+        self.eligiendo = Some(rx);
+    }
+
+    fn recibir_carpeta(&mut self, ctx: &egui::Context) {
+        let Some(elegida) = self.eligiendo.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.eligiendo = None;
+        if let Some(carpeta) = elegida {
+            self.usar_carpeta(ctx, carpeta);
+        }
+    }
+
+    fn usar_carpeta(&mut self, ctx: &egui::Context, carpeta: PathBuf) {
+        self.ajustes.carpeta = Some(carpeta);
+        self.guardar_ajustes();
+        if self.panel == Panel::Bienvenida {
+            // Venía de presionar el botón rojo.
+            self.mostrar(ctx, Panel::Texto);
+            self.alternar(ctx);
+        }
+    }
+
+    fn panel_bienvenida(&mut self, ui: &mut Ui, ventana: &eframe::Frame) {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.label(egui::RichText::new("¿Dónde guardo tus transcripciones?").color(TEXTO).size(16.0));
+        let sugerida = self.ajustes.transcripciones();
+        ui.label(egui::RichText::new(sugerida.display().to_string()).color(TENUE).size(13.0));
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if opcion(ui, "Usar esta carpeta", true).clicked() {
+                let ctx = ui.ctx().clone();
+                self.usar_carpeta(&ctx, sugerida);
+            }
+            if opcion(ui, "Elegir otra…", false).clicked() {
+                self.elegir_carpeta(ui.ctx(), ventana);
+            }
+        });
+        ui.label(egui::RichText::new("La puedes cambiar después, en Ajustes.").color(TENUE).size(12.5));
+    }
+
+    fn panel_ajustes(&mut self, ui: &mut Ui, ventana: &eframe::Frame) {
+        ui.spacing_mut().item_spacing.y = 7.0;
+        ui.label(egui::RichText::new("Micrófono").color(TEXTO).size(14.0));
+        let antes = self.ajustes.microfono_abierto;
+        ui.horizontal(|ui| {
+            if opcion(ui, "En reuniones", !antes).clicked() {
+                self.ajustes.microfono_abierto = false;
+            }
+            if opcion(ui, "Siempre abierto", antes).clicked() {
+                self.ajustes.microfono_abierto = true;
+            }
+        });
+        let abierto = self.ajustes.microfono_abierto;
+        if abierto != antes {
+            if let Some(m) = &self.motor {
+                m.abrir_microfono(abierto);
+            }
+            self.guardar_ajustes();
+        }
+        let detalle = if abierto {
+            "Escucha siempre que transcribes y separa las voces: Persona 1, Persona 2…"
+        } else {
+            "Escucha solo cuando Teams o Chrome abren el micrófono, y te anota como \"Yo\"."
+        };
+        ui.label(egui::RichText::new(detalle).color(TENUE).size(12.5));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Transcripciones").color(TEXTO).size(14.0));
+            if opcion(ui, "Cambiar…", false).clicked() {
+                self.elegir_carpeta(ui.ctx(), ventana);
+            }
+        });
+        let carpeta = self.ajustes.transcripciones().display().to_string();
+        ui.add(egui::Label::new(egui::RichText::new(&carpeta).color(TENUE).size(12.5)).truncate())
+            .on_hover_text(carpeta);
+        if let Some(e) = &self.error {
+            ui.label(egui::RichText::new(e).color(ROJO).size(12.5));
+        }
+    }
+
+    /// De quién es lo que se oye en el micrófono.
+    fn microfono(&self) -> Quien {
+        if self.ajustes.microfono_abierto { Quien::Cuarto } else { Quien::Yo }
     }
 
     fn medidor(&self, ui: &mut Ui, nombre: &str, pista: Pista, izquierda: Pos2) {
@@ -270,7 +431,11 @@ impl Barra {
             for l in &self.lineas {
                 ui.label(egui::RichText::new(l).color(TEXTO).size(14.0));
             }
-            for (quien, t) in ["Reunión", "Yo"].iter().zip(&self.parciales).filter(|(_, t)| !t.is_empty()) {
+            for (quien, t) in [Quien::Reunion.nombre(), self.microfono().nombre()]
+                .iter()
+                .zip(&self.parciales)
+                .filter(|(_, t)| !t.is_empty())
+            {
                 ui.label(egui::RichText::new(format!("{quien}: {t}")).color(TENUE).size(14.0));
             }
             if self.lineas.is_empty() && self.parciales.iter().all(String::is_empty) && self.error.is_none() {
@@ -285,7 +450,7 @@ impl eframe::App for Barra {
         [0.0; 4] // para que se vean las esquinas redondeadas
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, ventana: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.atender(&ctx);
 
@@ -300,11 +465,16 @@ impl eframe::App for Barra {
         }
         self.controles(ui, barra);
 
-        if self.abierta && todo.height() > ALTO + 20.0 {
+        if self.panel != Panel::Nada && todo.height() > ALTO + 20.0 {
             ui.painter().hline(todo.x_range().shrink(12.0), barra.bottom(), Stroke::new(1.0, BORDE));
             let zona = Rect::from_min_max(barra.left_bottom(), todo.max).shrink2(vec2(16.0, 10.0));
             let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(zona));
-            self.texto(&mut hijo);
+            match self.panel {
+                Panel::Nada => {}
+                Panel::Texto => self.texto(&mut hijo),
+                Panel::Ajustes => self.panel_ajustes(&mut hijo, ventana),
+                Panel::Bienvenida => self.panel_bienvenida(&mut hijo, ventana),
+            }
         }
     }
 }
@@ -318,14 +488,15 @@ fn boton(ui: &mut Ui, id: &str, centro: Pos2, lado: f32, ayuda: &str) -> Respons
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn boton_carpeta(ui: &mut Ui, centro: Pos2) {
-    let r = boton(ui, "carpeta", centro, 30.0, "Abrir transcripciones");
-    icono_carpeta(ui, r.rect.center());
-    if r.clicked() {
-        let carpeta = emily::carpeta().join("transcripciones");
-        let _ = std::fs::create_dir_all(&carpeta);
-        let _ = std::process::Command::new("C:/Windows/explorer.exe").arg(carpeta).spawn();
-    }
+/// Botón con texto; `elegida` lo resalta.
+fn opcion(ui: &mut Ui, texto: &str, elegida: bool) -> Response {
+    let (fondo, borde, color) = if elegida { (REALCE, TENUE, TEXTO) } else { (FONDO, BORDE, TENUE) };
+    let boton = egui::Button::new(egui::RichText::new(texto).color(color).size(13.0))
+        .fill(fondo)
+        .stroke(Stroke::new(1.0, borde))
+        .corner_radius(8.0)
+        .min_size(vec2(0.0, 28.0));
+    ui.add(boton).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn boton_cerrar(ui: &mut Ui, centro: Pos2) {

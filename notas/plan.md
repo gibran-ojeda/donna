@@ -5,9 +5,9 @@ Mini app que escucha el audio de las reuniones, lo transcribe y lo va guardando 
 ## Alcance uno (MVP): solo audio
 
 - Audio de la compu (WASAPI loopback) y micrófono, cada uno en su pista: "Persona N" (o "Reunión" si no se sabe quién) y "Yo".
-- El micrófono se capta solo mientras Teams o Chrome (Meet) lo tengan abierto.
+- El micrófono se capta solo mientras Teams o Chrome (Meet) lo tengan abierto, o siempre, si así se elige en Ajustes.
 - Transcripción en vivo con tinyasr, en CPU. Español e inglés, reconocidos en cada frase.
-- Barrita flotante. Cada frase se guarda al momento en `transcripciones/<fecha>.txt`.
+- Barrita flotante. Cada frase se guarda al momento en `<fecha>.txt`, en la carpeta elegida.
 
 Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombres, apodos, temas, peticiones) y ponerle nombre a cada "Persona N" a partir de la ventana de la reunión.
 
@@ -16,7 +16,7 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - Compilar, desde WSL: `./compilar.sh`. Revisar las reglas: `./revisar.sh`. Rust y mingw viven en la imagen de Docker `emily-build`.
 - Abrir `dist/emily.exe`. Necesita `../tinyasr/models` y `modelos/voxceleb_CAM++.onnx` en su lugar.
 - `dist/emily-cli.exe --ayuda` hace lo mismo en la terminal; `emily-cli microfono` dice qué app usa el micrófono.
-- `dist/emily-mcp.exe [carpeta]`: servidor MCP de solo lectura sobre `transcripciones/`. Cómo conectarlo está en el README.
+- `dist/emily-mcp.exe [carpeta]`: servidor MCP de solo lectura sobre la carpeta elegida. Cómo conectarlo está en el README.
 - `nombres.txt` (opcional, uno por línea): nombres y apodos que debe reconocer mejor. Falta medir cuánto ayuda.
 - Calidad con un WAV propio (mono, 16 kHz): `EMILY_WAV=voz.wav dist/pruebas.exe --ignored --nocapture`.
 
@@ -37,6 +37,8 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - MCP escrito a mano sobre stdio: son pocos mensajes, y las librerías que hay traen `tokio`, que `deny.toml` bloquea. Habla la versión 2026-07-28 y las anteriores, porque los agentes todavía usan ambas.
 - `leer` espera hasta 30 s a que haya algo nuevo, para no gastar consultas vacías. El agente lleva la cuenta con `desde`; el servidor no guarda nada.
 - Una frase a medio guardar no se entrega hasta que está completa.
+- Los ajustes viven en `~/.emily/ajustes.json`, no en `AppData`: las apps empaquetadas de Windows, como la de Claude, pueden ver su propia copia de `AppData`, y el MCP no se enteraría de los cambios. Si no se ha elegido carpeta, se sugiere `transcripciones/` del proyecto, si existe, o `~/Emily`.
+- Micrófono siempre abierto: las voces se numeran junto con las de la compu, para que "Persona 2" sea una sola. Lo que no se distingue dice "Micrófono". Medido el 2026-12-31 con dos conversaciones públicas a las que se les agregó eco de cuarto y ruido: separó bien a las dos personas, salvo una frase, y las frases cortas quedaron sin persona. Falta probarlo con gente real.
 
 ## Límites conocidos
 

@@ -1,7 +1,9 @@
 //! Emily: escucha la compu y el micrófono, transcribe y guarda en tiempo real.
 //!
-//! La lógica (`ritmo`, `huella`, `transcribir`, `juntas`, `mcp`) no depende de Windows, para poder probarla y medirla en Docker.
+//! La lógica (`ritmo`, `huella`, `transcribir`, `juntas`, `ajustes`, `mcp`) no depende de Windows,
+//! para poder probarla y medirla en Docker.
 
+pub mod ajustes;
 #[cfg(windows)]
 pub mod audio;
 mod huella;

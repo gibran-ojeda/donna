@@ -1,13 +1,16 @@
 //! Pasa el audio por tinyasr y arma líneas con el texto final.
 
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Instant;
 
 use tinyasr::{Event, Files, Models, Options, Session, Word, lid};
 
-use crate::huella::{Huellas, Personas};
+use crate::huella::Huellas;
+pub use crate::huella::Personas;
 use crate::{HZ, Res};
 
 /// Muestras en un segundo de audio.
@@ -77,8 +80,22 @@ fn reconocer(modelo: &lid::Model, voz: &[f32]) -> (&'static str, f32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quien {
     Yo,
-    /// Varias personas, que se distinguen por su voz.
+    /// Los demás, que se distinguen por su voz.
     Reunion,
+    /// Quienes estén cerca del micrófono; también se distinguen por su voz.
+    Cuarto,
+}
+
+impl Quien {
+    /// Cómo se le dice a una voz que no se pudo distinguir.
+    #[must_use]
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::Yo => "Yo",
+            Self::Reunion => "Reunión",
+            Self::Cuarto => "Micrófono",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -139,8 +156,10 @@ pub struct Transcriptor<'m> {
     frases: Frases,
     parcial: String,
     auto: Option<Turno>,
-    /// Solo en la pista de la reunión.
-    voces: Option<Voces>,
+    quien: Quien,
+    personas: Rc<RefCell<Personas>>,
+    /// Audio reciente, para reconocer quién dijo cada frase.
+    cinta: Cinta,
 }
 
 /// Un tramo seguido de la grabación.
@@ -170,13 +189,6 @@ impl Cinta {
     }
 }
 
-/// Las personas de la reunión y el audio reciente, para reconocer quién dijo cada frase.
-#[derive(Default)]
-struct Voces {
-    personas: Personas,
-    cinta: Cinta,
-}
-
 /// Audio de la frase en curso, para reconocer su idioma y repetirla si no era el actual.
 #[derive(Default)]
 struct Turno {
@@ -196,7 +208,14 @@ fn abrir_sesion<'m>(modelos: &'m Modelos, idioma: &str, nombres: &[String]) -> R
 
 impl<'m> Transcriptor<'m> {
     /// `idioma`: "es", "en", o "auto" para reconocerlo en cada frase.
-    pub fn nuevo(modelos: &'m Modelos, idioma: &str, quien: Quien, nombres: &[String]) -> Res<Self> {
+    /// `personas` se comparte entre las pistas, para que cada número sea de una sola persona.
+    pub fn nuevo(
+        modelos: &'m Modelos,
+        idioma: &str,
+        quien: Quien,
+        personas: Rc<RefCell<Personas>>,
+        nombres: &[String],
+    ) -> Res<Self> {
         let auto = idioma == "auto";
         Ok(Self {
             modelos,
@@ -206,8 +225,15 @@ impl<'m> Transcriptor<'m> {
             frases: Frases::default(),
             parcial: String::new(),
             auto: auto.then(Turno::default),
-            voces: (quien == Quien::Reunion).then(Voces::default),
+            quien,
+            personas,
+            cinta: Cinta::default(),
         })
+    }
+
+    /// Cambia de quién es la voz, a partir de la siguiente frase.
+    pub fn cambiar_quien(&mut self, quien: Quien) {
+        self.quien = quien;
     }
 
     /// Lo que se va oyendo y todavía puede cambiar.
@@ -223,10 +249,8 @@ impl<'m> Transcriptor<'m> {
             t.cinta.audio.extend_from_slice(audio);
             t.sin_revisar += audio.len();
         }
-        if let Some(v) = &mut self.voces {
-            v.cinta.audio.extend_from_slice(audio);
-            v.cinta.recortar(v.cinta.fin().saturating_sub(MEMORIA));
-        }
+        self.cinta.audio.extend_from_slice(audio);
+        self.cinta.recortar(self.cinta.fin().saturating_sub(MEMORIA));
         let eventos = self.sesion.push(audio);
         let mut frases = self.frases(eventos);
         frases.extend(self.revisar_idioma()?);
@@ -241,11 +265,13 @@ impl<'m> Transcriptor<'m> {
     }
 
     /// La línea con el nombre de quien habló.
-    fn firmar(&mut self, frase: &Frase) -> Res<String> {
-        let Some(v) = &mut self.voces else { return Ok(frase.linea("Yo")) };
-        let voz = v.cinta.tramo(a_muestras(frase.inicio), a_muestras(frase.fin));
-        let persona = v.personas.reconocer(&self.modelos.huellas, voz)?;
-        Ok(frase.linea(&persona.map_or("Reunión".into(), |n| format!("Persona {n}"))))
+    fn firmar(&self, frase: &Frase) -> Res<String> {
+        if self.quien == Quien::Yo {
+            return Ok(frase.linea(self.quien.nombre()));
+        }
+        let voz = self.cinta.tramo(a_muestras(frase.inicio), a_muestras(frase.fin));
+        let persona = self.personas.borrow_mut().reconocer(&self.modelos.huellas, voz)?;
+        Ok(frase.linea(&persona.map_or(self.quien.nombre().into(), |n| format!("Persona {n}"))))
     }
 
     /// Si la frase en curso está en otro idioma, la repite desde el principio en una sesión nueva.
@@ -347,7 +373,7 @@ mod tests {
         let mut wav = hound::WavReader::open("dist/voces/bilingue.wav").unwrap();
         let audio: Vec<f32> = wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect();
         let modelos = cargar_modelos(Path::new("../tinyasr/models"), Path::new("modelos/voxceleb_CAM++.onnx")).unwrap();
-        let mut t = Transcriptor::nuevo(&modelos, "auto", Quien::Reunion, &[]).unwrap();
+        let mut t = Transcriptor::nuevo(&modelos, "auto", Quien::Reunion, Rc::default(), &[]).unwrap();
         let mut lineas = Vec::new();
         for bloque in audio.chunks(1600) {
             lineas.extend(t.escuchar(bloque).unwrap());

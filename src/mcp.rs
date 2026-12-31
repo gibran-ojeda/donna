@@ -21,7 +21,7 @@ const VERSION_NO_SOPORTADA: i32 = -32022;
 
 const INSTRUCCIONES: &str = "\
 Emily transcribe en vivo las juntas del usuario. \"Yo\" es el usuario; \"Persona 1\", \"Persona 2\"... son los demás, \
-distinguidos por su voz, y pueden estar confundidos; \"Reunión\" es alguien sin identificar. \
+distinguidos por su voz, y pueden estar confundidos; \"Reunión\" y \"Micrófono\" son voces sin identificar. \
 Para acompañar una junta, llama a `leer` con `esperar`: 30 y repite con el `desde` que devuelve cada lectura. \
 Habla solo cuando tengas algo útil: un riesgo, un dato que falta, una contradicción, un pendiente o una pregunta que \
 convenga hacer, en una o dos frases. \

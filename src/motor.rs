@@ -3,12 +3,14 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
+use crate::ajustes::Ajustes;
 use crate::audio::{self, Estado, Fuente};
 use crate::ritmo::Ganancia;
 use crate::transcribir::{self, Quien, Transcriptor};
@@ -21,6 +23,8 @@ pub struct Opciones {
     pub nombres: Vec<String>,
     /// Apps que activan el micrófono.
     pub apps: Vec<String>,
+    /// Escucha el micrófono siempre, y separa las voces que capte.
+    pub microfono_abierto: bool,
     /// Carpeta con los modelos de tinyasr.
     pub modelos: PathBuf,
     /// Archivo del modelo de huella de voz.
@@ -56,15 +60,20 @@ const GANANCIA_MICROFONO: f32 = 20.0;
 pub struct Motor {
     seguir: Arc<AtomicBool>,
     niveles: Arc<[AtomicU32; 2]>,
+    microfono_abierto: Arc<AtomicBool>,
 }
 
 impl Motor {
     pub fn iniciar(opciones: Opciones, avisar: impl Fn(Aviso) + Send + Sync + 'static) -> Motor {
-        let motor = Motor { seguir: Arc::new(AtomicBool::new(true)), niveles: Arc::default() };
-        let (seguir, niveles) = (motor.seguir.clone(), motor.niveles.clone());
+        let motor = Motor {
+            seguir: Arc::new(AtomicBool::new(true)),
+            niveles: Arc::default(),
+            microfono_abierto: Arc::new(AtomicBool::new(opciones.microfono_abierto)),
+        };
+        let (seguir, niveles, abierto) = (motor.seguir.clone(), motor.niveles.clone(), motor.microfono_abierto.clone());
         thread::spawn(move || {
             let avisar = Arc::new(avisar);
-            let r = trabajar(opciones, &seguir, &niveles, &avisar);
+            let r = trabajar(opciones, &seguir, &niveles, &abierto, &avisar);
             seguir.store(false, Relaxed); // si falló, que también paren las capturas
             avisar(Aviso::Fin(r.map_err(|e| e.to_string())));
         });
@@ -74,6 +83,11 @@ impl Motor {
     /// Pide terminar; `Aviso::Fin` llega cuando todo quedó guardado.
     pub fn detener(&self) {
         self.seguir.store(false, Relaxed);
+    }
+
+    /// Cambia el modo del micrófono sin detener la grabación.
+    pub fn abrir_microfono(&self, abierto: bool) {
+        self.microfono_abierto.store(abierto, Relaxed);
     }
 
     /// Pico de audio (0 a 1) desde la última consulta.
@@ -95,6 +109,7 @@ fn trabajar(
     o: Opciones,
     seguir: &Arc<AtomicBool>,
     niveles: &Arc<[AtomicU32; 2]>,
+    abierto: &Arc<AtomicBool>,
     avisar: &Arc<impl Fn(Aviso) + Send + Sync + 'static>,
 ) -> Res<()> {
     let modelos = transcribir::cargar_modelos(&o.modelos, &o.huella)?;
@@ -105,13 +120,20 @@ fn trabajar(
 
     let (tx, rx) = mpsc::channel();
     let inicio = Instant::now();
+    let personas = Rc::default();
     let mut pistas = Vec::new();
     for (pista, fuente, maxima, quien, nombre) in [
         (Pista::Compu, Fuente::Compu, GANANCIA_COMPU, Quien::Reunion, "compu"),
-        (Pista::Microfono, Fuente::Microfono { apps: o.apps }, GANANCIA_MICROFONO, Quien::Yo, "microfono"),
+        (
+            Pista::Microfono,
+            Fuente::Microfono { apps: o.apps, abierto: abierto.clone() },
+            GANANCIA_MICROFONO,
+            Quien::Yo,
+            "microfono",
+        ),
     ] {
         let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
-        let transcriptor = Transcriptor::nuevo(&modelos, &o.idioma, quien, &o.nombres)?;
+        let transcriptor = Transcriptor::nuevo(&modelos, &o.idioma, quien, Rc::clone(&personas), &o.nombres)?;
         pistas.push((pista, transcriptor, wav, String::new()));
 
         let (tx, seguir, niveles, avisar) = (tx.clone(), seguir.clone(), niveles.clone(), avisar.clone());
@@ -151,6 +173,9 @@ fn trabajar(
                 wav.write_sample(m)?;
             }
         }
+        if *pista == Pista::Microfono {
+            transcriptor.cambiar_quien(if abierto.load(Relaxed) { Quien::Cuarto } else { Quien::Yo });
+        }
         guardar(transcriptor.escuchar(&bloque)?)?;
         let nuevo = transcriptor.parcial();
         if nuevo != *parcial {
@@ -168,18 +193,27 @@ fn trabajar(
 }
 
 impl Opciones {
-    /// Los valores de siempre. Los nombres salen de `nombres.txt`, uno por línea, si existe.
+    /// Lo que está en los ajustes y, para lo demás, los valores de siempre. Los nombres salen de `nombres.txt`, uno por línea, si existe.
     #[must_use]
     pub fn por_defecto() -> Opciones {
         let base = carpeta();
+        let ajustes = Ajustes::cargar();
+        // Junto al .exe si viene empaquetada; si no, donde los deja el README.
+        let juntos = std::env::current_exe().unwrap_or_default().with_file_name("modelos");
+        let (modelos, huella) = if juntos.is_dir() {
+            (juntos.clone(), juntos)
+        } else {
+            (base.join("../tinyasr/models"), base.join("modelos"))
+        };
         let nombres = std::fs::read_to_string(base.join("nombres.txt")).unwrap_or_default();
         Opciones {
-            salida: base.join("transcripciones").join(windows::fecha_para_archivo() + ".txt"),
+            salida: ajustes.transcripciones().join(windows::fecha_para_archivo() + ".txt"),
             idioma: "auto".into(),
             nombres: nombres.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
             apps: audio::APPS_DE_REUNION.iter().map(ToString::to_string).collect(),
-            modelos: base.join("../tinyasr/models"),
-            huella: base.join("modelos/voxceleb_CAM++.onnx"),
+            microfono_abierto: ajustes.microfono_abierto,
+            modelos,
+            huella: huella.join("voxceleb_CAM++.onnx"),
             wav: None,
         }
     }

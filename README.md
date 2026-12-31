@@ -8,9 +8,9 @@ La idea es que puedas poner atención a la reunión y tener a la mano lo que se 
 
 - Transcribe lo que suena en la compu y tu micrófono ("Yo").
 - Distingue a los demás por su voz: "Persona 1", "Persona 2"... Si una frase es muy corta para saberlo, dice "Reunión".
-- Activa el micrófono solo mientras Teams o Chrome lo tienen abierto.
+- Activa el micrófono solo mientras Teams o Chrome lo tienen abierto. En Ajustes lo puedes dejar siempre abierto, para dictar o grabar una plática en persona; ahí también separa las voces.
 - Reconoce español e inglés en cada frase.
-- Guarda cada frase al momento, en `transcripciones/<fecha>.txt`.
+- Guarda cada frase al momento, en un archivo de texto por junta. La primera vez te pregunta en qué carpeta, y la puedes cambiar en Ajustes.
 
 ## Punto de partida
 
@@ -29,11 +29,11 @@ echo "b50810498b5bcf5773d086f6993d344476bd0c88b566a41e8d801aaf8461efad  modelos/
 ./compilar.sh
 ```
 
-Luego abre `dist/emily.exe` y presiona el botón rojo. Deja las carpetas en un disco de Windows (`/mnt/c/...`), porque el programa corre ahí.
+Luego abre `dist/emily.exe` y presiona el botón rojo. Si mueves `emily.exe` a otro lugar, pon junto a él una carpeta `modelos` con los cuatro archivos de modelos. Deja las carpetas en un disco de Windows (`/mnt/c/...`), porque el programa corre ahí.
 
 ## Que un agente te acompañe
 
-`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. Solo lee, no abre puertos y encuentra solo la junta más nueva. Tiene tres herramientas: `leer` (lo nuevo), `buscar` y `listar`.
+`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. Solo lee, no abre puertos y encuentra solo la junta más nueva, en la carpeta que elegiste en la barrita. Tiene tres herramientas: `leer` (lo nuevo), `buscar` y `listar`.
 
 Se conecta una vez y sirve en todos tus proyectos. En Claude Code, desde PowerShell y con la ruta donde tengas Emily:
 
@@ -58,7 +58,8 @@ Presiona el botón rojo de Emily, abre el agente en el proyecto de esa junta y p
 - **Avisa a los demás.** En muchos lugares la ley pide su consentimiento.
 - **"Persona 1" es una suposición.** Puede juntar a dos personas de voz parecida o partir a una en dos. No la uses como prueba de quién dijo algo.
 - **El mute no es garantía.** Si te silencias en Teams o Meet, Emily podría seguir transcribiendo tu voz.
-- Las transcripciones son texto sin cifrar en tu disco.
+- **Con el micrófono siempre abierto**, Emily capta a cualquiera que esté cerca mientras transcribes.
+- Las transcripciones son texto sin cifrar en tu disco. Si eliges una carpeta sincronizada, como OneDrive, también se suben a la nube.
 
 ## Hacia dónde va
 

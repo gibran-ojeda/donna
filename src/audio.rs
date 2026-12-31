@@ -1,7 +1,9 @@
 //! Captura con WASAPI, en mono a 16 kHz: lo que suena en la compu (loopback) y el
-//! micrófono, este último solo mientras otra app lo tiene abierto.
+//! micrófono, este último mientras una app de reuniones lo tiene abierto o si se pide dejarlo abierto.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -21,12 +23,13 @@ const REVISION: Duration = Duration::from_millis(500);
 /// Apps de reuniones que activan el micrófono. Meet corre dentro de Chrome.
 pub const APPS_DE_REUNION: &[&str] = &["ms-teams.exe", "teams.exe", "chrome.exe"];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Fuente {
     Compu,
-    /// Solo mientras una de estas apps tenga abierto un micrófono.
+    /// El que tenga abierto una de estas apps. Si ninguna lo usa, el de siempre, solo cuando `abierto` lo permite.
     Microfono {
         apps: Vec<String>,
+        abierto: Arc<AtomicBool>,
     },
 }
 
@@ -78,11 +81,12 @@ pub fn apps_con_microfono(dispositivos: &DeviceEnumerator) -> Res<Vec<UsoMicrofo
 fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, Option<String>)>> {
     match fuente {
         Fuente::Compu => Ok(Some((dispositivos.get_default_device(Direction::Render)?, None))),
-        Fuente::Microfono { apps } => match apps_con_microfono(dispositivos)?
+        Fuente::Microfono { apps, abierto } => match apps_con_microfono(dispositivos)?
             .into_iter()
             .find(|uso| apps.iter().any(|a| a.eq_ignore_ascii_case(&uso.app)))
         {
             Some(uso) => Ok(Some((uso.dispositivo, Some(uso.app)))),
+            None if abierto.load(Relaxed) => Ok(Some((dispositivos.get_default_device(Direction::Capture)?, None))),
             None => Ok(None),
         },
     }

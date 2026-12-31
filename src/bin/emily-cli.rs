@@ -11,10 +11,11 @@ const AYUDA: &str = "\
 Uso: emily-cli [opciones]    Transcribe hasta que presiones Enter
      emily-cli microfono     Muestra qué apps tienen abierto el micrófono
 
-  --salida ARCHIVO   Transcripción nueva (por defecto, transcripciones/<fecha>.txt)
+  --salida ARCHIVO   Transcripción nueva (por defecto, <fecha>.txt en la carpeta elegida)
   --idioma auto|es|en  Idioma; auto lo reconoce en cada frase (por defecto, auto)
   --nombres A,B      Nombres, apodos o términos que debe reconocer mejor
   --apps A,B         Apps que activan el micrófono (por defecto, Teams y Chrome)
+  --microfono auto|abierto  Solo en reuniones, o siempre (por defecto, lo elegido en la barrita)
   --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
   --huella ARCHIVO   Modelo de huella de voz (por defecto, modelos/voxceleb_CAM++.onnx)
   --segundos N       Termina solo después de N segundos
@@ -34,6 +35,13 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Optio
             "--idioma" => o.idioma = valor()?,
             "--nombres" => o.nombres = lista(&valor()?),
             "--apps" => o.apps = lista(&valor()?),
+            "--microfono" => {
+                o.microfono_abierto = match valor()?.as_str() {
+                    "auto" => false,
+                    "abierto" => true,
+                    otro => return Err(format!("--microfono es auto o abierto, no {otro}").into()),
+                }
+            }
             "--modelos" => o.modelos = valor()?.into(),
             "--huella" => o.huella = valor()?.into(),
             "--segundos" => segundos = Some(valor()?.parse()?),
