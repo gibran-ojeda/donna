@@ -572,6 +572,7 @@ dependencies = [
  "flate2",
  "hound",
  "realfft",
+ "serde_json",
  "tinyasr",
  "tract-onnx",
  "wasapi",

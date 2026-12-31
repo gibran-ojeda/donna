@@ -12,7 +12,7 @@ use std::time::Instant;
 use crate::audio::{self, Estado, Fuente};
 use crate::ritmo::Ganancia;
 use crate::transcribir::{self, Quien, Transcriptor};
-use crate::{HZ, Res, windows};
+use crate::{HZ, Res, carpeta, windows};
 
 pub struct Opciones {
     pub salida: PathBuf,
@@ -165,15 +165,6 @@ fn trabajar(
         }
     }
     Ok(())
-}
-
-/// La carpeta de Emily: la que contiene a `dist/`, donde queda el .exe.
-#[must_use]
-pub fn carpeta() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
-        .unwrap_or_else(|| ".".into())
 }
 
 impl Opciones {

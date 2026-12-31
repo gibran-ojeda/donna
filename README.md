@@ -2,7 +2,7 @@
 
 Una barrita para Windows que escucha tus reuniones, las transcribe en vivo y guarda el texto.
 
-La idea es que puedas poner atención a la reunión y tener a la mano lo que se dijo. Todo ocurre en tu compu, solo con CPU: Emily no se conecta a internet.
+La idea es que puedas poner atención a la reunión y tener a la mano lo que se dijo. Todo ocurre en tu compu, solo con CPU: Emily no se conecta a internet. Si quieres, un agente puede leer la transcripción y darte sugerencias.
 
 ## Qué hace
 
@@ -31,6 +31,28 @@ echo "b50810498b5bcf5773d086f6993d344476bd0c88b566a41e8d801aaf8461efad  modelos/
 
 Luego abre `dist/emily.exe` y presiona el botón rojo. Deja las carpetas en un disco de Windows (`/mnt/c/...`), porque el programa corre ahí.
 
+## Que un agente te acompañe
+
+`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. Solo lee, no abre puertos y encuentra solo la junta más nueva. Tiene tres herramientas: `leer` (lo nuevo), `buscar` y `listar`.
+
+Se conecta una vez y sirve en todos tus proyectos. En Claude Code, desde PowerShell y con la ruta donde tengas Emily:
+
+```powershell
+claude mcp add --scope user emily -- "C:\ruta\a\emily\dist\emily-mcp.exe"
+```
+
+En la app de Claude, ve a Configuración > Desarrollador > Editar configuración, agrega esto y reinicia la app:
+
+```json
+{ "mcpServers": { "emily": { "command": "C:\\ruta\\a\\emily\\dist\\emily-mcp.exe" } } }
+```
+
+Presiona el botón rojo de Emily, abre el agente en el proyecto de esa junta y pídele: *"Conéctate a Emily, acompaña esta junta y avísame solo si hay algo que deba tener en cuenta"*.
+
+- **Lo que lee el agente sí sale de tu compu**, hacia su proveedor. Sin agente conectado, todo se queda aquí.
+- El servidor solo contesta cuando le preguntan: el agente tiene que seguir consultando, y cada consulta gasta de tu plan.
+- El agente puede leer todas las juntas guardadas, no solo la actual.
+
 ## Antes de grabar
 
 - **Avisa a los demás.** En muchos lugares la ley pide su consentimiento.
@@ -40,8 +62,9 @@ Luego abre `dist/emily.exe` y presiona el botón rojo. Deja las carpetas en un d
 
 ## Hacia dónde va
 
-1. Un MCP local para que Claude, Codex u otro agente lea la transcripción durante la reunión y te sugiera qué tener en cuenta. Será opcional, porque el texto que lea el agente sí saldría a su servicio.
+1. Avisos por reglas de cada proyecto: que el agente entre solo cuando digan tu nombre o un tema que te importa.
 2. Capturas de pantalla según reglas: tiempo, nombres, temas o peticiones. Con ellas, "Persona 1" podrá tener su nombre.
+3. Soporte para Mac y Linux.
 
 ## Desarrollo y licencia
 

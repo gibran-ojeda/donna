@@ -21,10 +21,17 @@ name = "emily-cli"
 path = "src/bin/emily-cli.rs"
 test = false
 
+# Deja que un agente local lea las transcripciones.
+[[bin]]
+name = "emily-mcp"
+path = "src/bin/emily-mcp.rs"
+test = false
+
 [dependencies]
 flate2 = "1.2"
 hound = "3.5"
 realfft = "3.5"
+serde_json = "1"
 tinyasr = { path = "../tinyasr" }
 tract-onnx = "0.23"
 

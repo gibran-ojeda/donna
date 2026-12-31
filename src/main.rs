@@ -8,7 +8,7 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use emily::audio::Estado;
-use emily::motor::{self, Aviso, Motor, Opciones, Pista};
+use emily::motor::{Aviso, Motor, Opciones, Pista};
 
 const ANCHO: f32 = 500.0;
 const ALTO: f32 = 56.0;
@@ -322,7 +322,7 @@ fn boton_carpeta(ui: &mut Ui, centro: Pos2) {
     let r = boton(ui, "carpeta", centro, 30.0, "Abrir transcripciones");
     icono_carpeta(ui, r.rect.center());
     if r.clicked() {
-        let carpeta = motor::carpeta().join("transcripciones");
+        let carpeta = emily::carpeta().join("transcripciones");
         let _ = std::fs::create_dir_all(&carpeta);
         let _ = std::process::Command::new("C:/Windows/explorer.exe").arg(carpeta).spawn();
     }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Desde WSL: ./compilar.sh  ->  deja emily.exe y emily-cli.exe en dist/
+# Desde WSL: ./compilar.sh  ->  deja emily.exe, emily-cli.exe y emily-mcp.exe en dist/
 set -e
 cd "$(dirname "$0")"
 docker build -q -t emily-build - < Dockerfile
@@ -9,5 +9,5 @@ docker run --rm \
   emily-build sh -ec '
     cargo build --release --locked
     mkdir -p dist
-    cp /compilado/x86_64-pc-windows-gnu/release/emily.exe /compilado/x86_64-pc-windows-gnu/release/emily-cli.exe dist/
+    cp /compilado/x86_64-pc-windows-gnu/release/emily*.exe dist/
     chown -R '"$(id -u):$(id -g)"' dist Cargo.lock'
