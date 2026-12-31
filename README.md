@@ -21,6 +21,17 @@ Por Donna, la de *Suits*. Las buenas asistentes escuchan todo.
 - Avisa si oye voz y no logra escribirla, o si se está atrasando.
 - Guarda cada frase al momento, en un archivo de texto por junta. La primera vez te pregunta en qué carpeta, y la puedes cambiar en Ajustes.
 
+## Chiquita a propósito
+
+Donna está hecha con modelos muy pequeños, y esa es una de sus ventajas:
+
+- **No necesita GPU.** Corre en el procesador de una laptop.
+- **Gasta poco.** En una prueba en vivo de 8 minutos y medio usó 207 MB de memoria y, en promedio, menos de uno de los 16 hilos de un Ryzen 7 5800H.
+- **Pesa poco.** Todos sus modelos juntos ocupan 67 MB, y la descarga completa, 94 MB.
+- **Funciona sin internet**, porque todo eso ya viene en la descarga.
+
+A cambio, a veces se equivoca en palabras o nombres poco comunes. Por eso conviene confirmar los datos importantes.
+
 ## Cómo instalarla
 
 Por ahora, Donna funciona solo en Windows.

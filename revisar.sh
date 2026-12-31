@@ -1,5 +1,6 @@
 #!/bin/bash
 # ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md y deja el resultado en reportes/.
+# ./revisar.sh documentos revisa solo los commits y los secretos: basta si no cambió nada más.
 # En GitHub (CI=true) y en Linux no hay voces de Windows en español: se saltan las pruebas que transcriben y, con ellas, la cobertura.
 set -eo pipefail
 cd "$(dirname "$0")"
@@ -30,6 +31,11 @@ revisar() {
   echo "== secretos"
   docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS" git /repo --no-banner --redact
   git ls-files | grep -E '^(transcripciones|reportes)/|\.wav$' && return 1
+
+  if [ "$1" = documentos ]; then
+    echo "Todo en orden: solo se revisaron commits y secretos."
+    return
+  fi
 
   echo "== duplicado"
   docker run --rm -v "$PWD/src:/src:ro" "$NODE" npx --yes jscpd@4.0.5 /src --threshold "$DUPLICADO_MAXIMO" --reporters console
@@ -69,4 +75,4 @@ rama=$(git branch --show-current | tr / -)
 reporte="reportes/$(date +%Y-%m-%d-%H%M%S)-${rama:-sin-rama}.txt"
 echo "Reporte: $reporte"
 # En un subproceso con su propio -e: dentro de una tubería, el fallo de un paso debe detener el resto.
-(set -eo pipefail; revisar) 2>&1 | tee "$reporte"
+(set -eo pipefail; revisar "$@") 2>&1 | tee "$reporte"

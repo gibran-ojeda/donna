@@ -23,6 +23,17 @@ After Donna, from *Suits*. Good assistants hear everything.
 
 Donna's interface is in Spanish.
 
+## Small on purpose
+
+Donna is built with very small models, and that is one of its strengths:
+
+- **No GPU needed.** It runs on a laptop's processor.
+- **Light on resources.** In a live test of eight and a half minutes, it used 207 MB of memory and, on average, less than one of the 16 threads of a Ryzen 7 5800H.
+- **Small download.** All its models together take 67 MB, and the full download is 94 MB.
+- **Works offline**, because all of that comes in the download.
+
+In exchange, it sometimes gets uncommon words or names wrong, so confirm any important details.
+
 ## Install
 
 For now, Donna runs only on Windows.
