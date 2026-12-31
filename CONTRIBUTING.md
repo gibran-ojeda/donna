@@ -38,7 +38,7 @@ La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windo
 
 - Una rama por tarea, con nombre `tipo/descripcion-corta`. Nunca directo en `main`.
 - Los commits son locales. No se hace `push`, ni se abre un PR, ni se borra nada sin que el responsable lo pida.
-- Si un cambio modifica cómo se usa Donna, el README se actualiza en el mismo cambio, junto con la fecha de su última línea.
+- Si un cambio modifica cómo se usa Donna, el README se actualiza en el mismo cambio, en español y en inglés, junto con la fecha de su última línea.
 - Al terminar se reporta qué se hizo, qué se probó, qué reglas no se cumplieron y qué falta.
 
 ## Publicar una versión

@@ -1,5 +1,7 @@
 # Donna
 
+**Español** · [English](README.en.md)
+
 La asistente que escucha tus reuniones, las transcribe en vivo y se las pasa a tu agente de IA.
 
 Donna convierte en texto lo que se dice en tus juntas, mientras se dice, y distingue quién habla. Todo pasa en tu propia compu: no necesita GPU, no se conecta a internet y cada frase queda guardada al momento.
