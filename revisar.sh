@@ -1,8 +1,9 @@
 #!/bin/bash
-# Desde WSL: ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md y deja el resultado en reportes/.
-# En GitHub (CI=true) no hay voces en español: se saltan las pruebas que transcriben y, con ellas, la cobertura.
+# ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md y deja el resultado en reportes/.
+# En GitHub (CI=true) y en Linux no hay voces de Windows en español: se saltan las pruebas que transcriben y, con ellas, la cobertura.
 set -eo pipefail
 cd "$(dirname "$0")"
+command -v powershell.exe > /dev/null || CI=true
 COBERTURA_MINIMA=80
 DUPLICADO_MAXIMO=3
 GITLEAKS=ghcr.io/gitleaks/gitleaks:v8.30.1
@@ -12,8 +13,8 @@ COMMIT='^(feat|fix|docs|style|refactor|perf|test|chore|revert|build|ci)(\([a-z0-
 SIN_COBERTURA='(registry|rustc|tinyasr)'
 
 en_docker() {
-  docker run --rm -v "$PWD:/tech/emily" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
-    -v emily-compilado:/compilado -v emily-cargo:/usr/local/cargo/registry emily-build "$@"
+  docker run --rm -v "$PWD:/tech/donna" -v "$PWD/../tinyasr:/tech/tinyasr:ro" \
+    -v donna-compilado:/compilado -v donna-cargo:/usr/local/cargo/registry donna-build "$@"
 }
 
 revisar() {
@@ -35,7 +36,7 @@ revisar() {
 
   mkdir -p dist
   [ -n "$CI" ] || powershell.exe -NoProfile -ExecutionPolicy Bypass -File pruebas/voces.ps1 dist/voces
-  docker build -q -t emily-build - < Dockerfile
+  docker build -q -t donna-build - < Dockerfile
   en_docker bash -eo pipefail -c '
     echo "== formato";   cargo fmt --check
     echo "== calidad";   cargo clippy --release --locked --all-targets -- -D warnings
@@ -46,7 +47,7 @@ revisar() {
       cargo test --release --locked --lib --target x86_64-unknown-linux-gnu --target-dir /compilado/cobertura
       exit
     fi
-    # Solo se mide Emily: medir también tinyasr haría lentísimo el modelo.
+    # Solo se mide Donna: medir también tinyasr haría lentísimo el modelo.
     printf "%s\n" "#!/bin/sh" "exec \"\$@\" -C instrument-coverage" > /tmp/medir
     chmod +x /tmp/medir
     export RUSTC_WORKSPACE_WRAPPER=/tmp/medir LLVM_PROFILE_FILE=/tmp/c.profraw

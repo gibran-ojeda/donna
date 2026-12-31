@@ -1,6 +1,6 @@
-//! Lo que se elige una vez y Emily recuerda. También lo lee el MCP, para encontrar las juntas.
+//! Lo que se elige una vez y Donna recuerda. También lo lee el MCP, para encontrar las juntas.
 //!
-//! Vive en `.emily`, en la carpeta del usuario, y no en `AppData`: Windows le muestra a algunas apps su propia copia
+//! Vive en `.donna`, en la carpeta del usuario, y no en `AppData`: Windows le muestra a algunas apps su propia copia
 //! de `AppData`, y el MCP que abren esas apps no vería los cambios.
 
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ fn usuario() -> PathBuf {
 }
 
 fn archivo() -> PathBuf {
-    usuario().join(".emily").join("ajustes.json")
+    usuario().join(".donna").join("ajustes.json")
 }
 
 impl Ajustes {
@@ -40,7 +40,7 @@ impl Ajustes {
     pub fn transcripciones(&self) -> PathBuf {
         self.carpeta.clone().unwrap_or_else(|| {
             let anterior = crate::carpeta().join("transcripciones"); // la de siempre, para no perder lo ya guardado
-            if anterior.is_dir() { anterior } else { usuario().join("Emily") }
+            if anterior.is_dir() { anterior } else { usuario().join("Donna") }
         })
     }
 
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn recuerda_lo_elegido() {
-        let ruta = std::env::temp_dir().join(format!("emily-ajustes-{}/a.json", std::process::id()));
+        let ruta = std::env::temp_dir().join(format!("donna-ajustes-{}/a.json", std::process::id()));
         assert_eq!(Ajustes::leer(&ruta), Ajustes::default());
         let elegidos = Ajustes { carpeta: Some("/juntas/año".into()), microfono_abierto: true };
         elegidos.escribir(&ruta).unwrap();
@@ -80,6 +80,6 @@ mod tests {
 
     #[test]
     fn sugiere_una_carpeta_del_usuario() {
-        assert!(Ajustes::default().transcripciones().ends_with("Emily"));
+        assert!(Ajustes::default().transcripciones().ends_with("Donna"));
     }
 }

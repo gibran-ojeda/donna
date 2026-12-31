@@ -5,11 +5,11 @@
 //!   2026-01-02_10-00-00.txt        una junta sin proyecto, o la que se está escribiendo
 //!   2026-01-02_10-00-00.proyecto   a qué proyecto se irá al terminar
 //!   Fulano/2026-01-01_09-00-00.txt una junta de Fulano
-//!   .en-curso.json                 el registro de Emily: qué escribe ahora y dónde
-//!   .en-curso.lock                 bloqueado mientras Emily transcribe
+//!   .en-curso.json                 el registro de Donna: qué escribe ahora y dónde
+//!   .en-curso.lock                 bloqueado mientras Donna transcribe
 //! ```
 //!
-//! La junta en curso no cambia de lugar: Emily la acomoda en su proyecto al terminar.
+//! La junta en curso no cambia de lugar: Donna la acomoda en su proyecto al terminar.
 
 use std::fmt::Write;
 use std::fs::{File, TryLockError};
@@ -49,7 +49,7 @@ struct Contenido {
     antiguedad: u64,
 }
 
-/// Mientras vive, Emily está transcribiendo esta junta.
+/// Mientras vive, Donna está transcribiendo esta junta.
 pub struct EnCurso {
     juntas: Juntas,
     nombre: String,
@@ -70,7 +70,7 @@ fn simple(texto: &str) -> String {
     texto.trim().to_lowercase().chars().map(sin_acento).collect()
 }
 
-/// Los nombres que pone Emily: `2026-12-31_02-45-10`. Lo demás que haya en la carpeta no se toca ni se lee.
+/// Los nombres que pone Donna: `2026-12-31_02-45-10`. Lo demás que haya en la carpeta no se toca ni se lee.
 fn es_junta(nombre: &str) -> bool {
     let molde = "0000-00-00_00-00-00";
     nombre.len() == molde.len()
@@ -113,9 +113,9 @@ fn abrir(ficha: &Ficha) -> Res<Contenido> {
     })
 }
 
-/// Lo que escribe Emily.
+/// Lo que escribe Donna.
 impl Juntas {
-    /// Registra la junta que Emily va a escribir en `ruta`. Falla si otra Emily ya usa la carpeta.
+    /// Registra la junta que Donna va a escribir en `ruta`. Falla si otra Donna ya usa la carpeta.
     pub fn empezar(ruta: &Path) -> Res<EnCurso> {
         let carpeta = ruta.parent().ok_or("falta la carpeta de la transcripción")?.to_path_buf();
         let nombre = ruta.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -130,7 +130,7 @@ impl Juntas {
             ocupado
         });
         if ocupado {
-            return Err("Emily ya está transcribiendo en esa carpeta".into());
+            return Err("Donna ya está transcribiendo en esa carpeta".into());
         }
         let juntas = Self { carpeta };
         juntas.acomodar();
@@ -205,11 +205,11 @@ impl Juntas {
         validar_proyecto(&texto).ok().map(String::from)
     }
 
-    /// La junta que Emily está escribiendo.
+    /// La junta que Donna está escribiendo.
     fn en_curso(&self) -> Option<String> {
         let candado = File::open(self.carpeta.join(CANDADO)).ok()?;
         if !matches!(candado.try_lock_shared(), Err(TryLockError::WouldBlock)) {
-            return None; // nadie lo tiene: Emily no está transcribiendo, o se cerró de golpe
+            return None; // nadie lo tiene: Donna no está transcribiendo, o se cerró de golpe
         }
         let registro: Value = serde_json::from_slice(&std::fs::read(self.carpeta.join(REGISTRO)).ok()?).ok()?;
         registro["junta"].as_str().map(String::from)
@@ -243,7 +243,7 @@ impl Juntas {
         Ok(proyecto)
     }
 
-    /// Dice qué está transcribiendo Emily y, si no tiene proyecto, lo liga al indicado.
+    /// Dice qué está transcribiendo Donna y, si no tiene proyecto, lo liga al indicado.
     pub fn conectar(&self, proyecto: Option<&str>) -> Res<String> {
         if let Some(p) = proyecto {
             validar_proyecto(p)?;
@@ -251,7 +251,7 @@ impl Juntas {
         let actual = self.en_curso();
         let Some(ficha) = self.fichas()?.into_iter().find(|f| Some(&f.nombre) == actual.as_ref()) else {
             return Ok(
-                "Emily no está transcribiendo. Pide al usuario que presione el botón rojo, o usa `listar` para \
+                "Donna no está transcribiendo. Pide al usuario que presione el botón rojo, o usa `listar` para \
                        ver las juntas anteriores."
                     .into(),
             );
@@ -259,7 +259,7 @@ impl Juntas {
         let estado = match (&ficha.proyecto, proyecto) {
             (Some(de), _) if !mismo_proyecto(Some(de), proyecto) => {
                 return Ok(format!(
-                    "Emily está transcribiendo una junta de otro proyecto: {de}. No la leas. Avisa al usuario y \
+                    "Donna está transcribiendo una junta de otro proyecto: {de}. No la leas. Avisa al usuario y \
                      pregúntale qué hacer. Si te confirma que es de este proyecto, usa `asignar` con `cambiar`: true \
                      y la junta {}.",
                     ficha.nombre
@@ -270,7 +270,7 @@ impl Juntas {
             (None, None) => "Sin proyecto. Si trabajas en uno, vuelve a llamar a `conectar` con su nombre.".into(),
         };
         Ok(format!(
-            "Emily está transcribiendo.\nJunta: {}\n{estado}\nRuta: {}\nPara leerla: `leer` con el mismo proyecto.",
+            "Donna está transcribiendo.\nJunta: {}\n{estado}\nRuta: {}\nPara leerla: `leer` con el mismo proyecto.",
             ficha.nombre,
             ficha.ruta.display()
         ))
@@ -366,7 +366,7 @@ impl Juntas {
             writeln!(salida, "Faltan {} frases por leer.", total - hasta)?;
         }
         if en_curso.is_some_and(|e| e != nombre) {
-            salida.push_str("Emily está transcribiendo otra junta. Para saber de quién es, usa `conectar`.\n");
+            salida.push_str("Donna está transcribiendo otra junta. Para saber de quién es, usa `conectar`.\n");
         }
         write!(salida, "Para seguir: desde = \"{nombre}:{}\"", leidas.max(hasta))?;
         Ok(salida)
@@ -403,7 +403,7 @@ pub(crate) mod tests {
 
     /// Una carpeta temporal con una junta de Fulano, una sin proyecto y archivos ajenos.
     pub(crate) fn de_prueba(nombre: &str) -> Juntas {
-        let carpeta = std::env::temp_dir().join(format!("emily-{nombre}-{}", std::process::id()));
+        let carpeta = std::env::temp_dir().join(format!("donna-{nombre}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&carpeta);
         std::fs::create_dir_all(carpeta.join("Fulano")).unwrap();
         let guardar = |archivo: &str, texto: &str| std::fs::write(carpeta.join(archivo), texto).unwrap();
@@ -416,7 +416,7 @@ pub(crate) mod tests {
         Juntas { carpeta }
     }
 
-    /// Emily empieza a transcribir una junta nueva.
+    /// Donna empieza a transcribir una junta nueva.
     fn grabar(j: &Juntas, nombre: &str) -> (EnCurso, PathBuf) {
         let ruta = j.carpeta.join(format!("{nombre}.txt"));
         let en_curso = Juntas::empezar(&ruta).unwrap();
@@ -443,7 +443,7 @@ pub(crate) mod tests {
         assert!(j.leer(Some("Fulano"), Some(&format!("{nombre}:0")), 0).is_err());
         assert!(j.asignar(nombre, "Fulano", false).is_err());
 
-        assert!(Juntas::empezar(&j.carpeta.join("2026-01-04_10-00-00.txt")).is_err(), "solo una Emily a la vez");
+        assert!(Juntas::empezar(&j.carpeta.join("2026-01-04_10-00-00.txt")).is_err(), "solo una Donna a la vez");
         let final_ = en_curso.terminar().unwrap();
         assert_eq!(final_, j.carpeta.join("Pepito").join(format!("{nombre}.txt")));
         assert!(!j.carpeta.join(CANDADO).exists() && !j.carpeta.join(REGISTRO).exists(), "no deja archivos suyos");
@@ -452,7 +452,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn si_emily_se_cierra_de_golpe_se_acomoda_despues() {
+    fn si_donna_se_cierra_de_golpe_se_acomoda_despues() {
         let j = de_prueba("golpe");
         let (en_curso, ruta) = grabar(&j, "2026-01-03_10-00-00");
         j.conectar(Some("Pepito")).unwrap();

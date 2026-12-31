@@ -53,7 +53,7 @@ pub struct UsoMicrofono {
     pub dispositivo: Device,
 }
 
-/// Apps, distintas de Emily, con el micrófono abierto. Requiere COM iniciado.
+/// Apps, distintas de Donna, con el micrófono abierto. Requiere COM iniciado.
 pub fn apps_con_microfono(dispositivos: &DeviceEnumerator) -> Res<Vec<UsoMicrofono>> {
     let mut usos = Vec::new();
     let entradas = dispositivos.get_device_collection(Direction::Capture)?;

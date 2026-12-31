@@ -1,4 +1,4 @@
-# Compila y revisa Emily para Windows desde WSL. El .exe se ejecuta en Windows.
+# Compila y revisa Donna desde Linux o WSL. El .exe se ejecuta en Windows.
 FROM rust:1.101-slim-trixie
 ARG DENY=cargo-deny-0.22.3-x86_64-unknown-linux-musl
 RUN apt-get update \
@@ -13,4 +13,4 @@ RUN curl -fsSLo /tmp/deny.tgz "https://github.com/EmbarkStudios/cargo-deny/relea
 ENV CARGO_BUILD_TARGET=x86_64-pc-windows-gnu \
     CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
     CARGO_TARGET_DIR=/compilado
-WORKDIR /tech/emily
+WORKDIR /tech/donna

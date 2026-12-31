@@ -1,7 +1,7 @@
-Emily
+Donna
 Copyright 2026 Gibran Ojeda
 
-Emily usa lo siguiente. No está en este repositorio, pero sí en el .zip que se publica:
+Donna usa lo siguiente. No está en este repositorio, pero sí en el .zip que se publica:
 
 - tinyasr (https://github.com/dkaraush/tinyasr), código y modelos, Apache License 2.0.
   Sus modelos se entrenaron sobre todo con YODAS v3 (ESPnet, CC BY 3.0).

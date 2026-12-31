@@ -1,11 +1,11 @@
-//! Servidor MCP de Emily por stdin y stdout. Lo abre el agente (Claude, Codex...), no tú.
+//! Servidor MCP de Donna por stdin y stdout. Lo abre el agente (Claude, Codex...), no tú.
 
 use std::io::{BufRead, Write};
 
-use emily::Res;
-use emily::ajustes::Ajustes;
-use emily::juntas::Juntas;
-use emily::mcp::Servidor;
+use donna::Res;
+use donna::ajustes::Ajustes;
+use donna::juntas::Juntas;
+use donna::mcp::Servidor;
 
 fn main() -> Res<()> {
     let carpeta = std::env::args_os().nth(1).map_or_else(|| Ajustes::cargar().transcripciones(), Into::into);

@@ -7,7 +7,7 @@ CAMPPLUS=acf623ad8ca746e50baa432255cf8fc57c669c45
 
 if [ ! -d ../tinyasr ]; then
   git clone --filter=blob:none --no-checkout https://github.com/dkaraush/tinyasr.git ../tinyasr
-  # Solo los modelos que usa Emily: todos juntos pesan más de 1 GB.
+  # Solo los modelos que usa Donna: todos juntos pesan más de 1 GB.
   git -C ../tinyasr sparse-checkout set --no-cone '/*' '!/web/' '!/models/*' \
     '/models/en-es-it-pt.tzf.gz' '/models/silero_vad.onnx.gz' '/models/tinylid.bin.gz'
   git -C ../tinyasr checkout -q "$TINYASR"

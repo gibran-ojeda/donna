@@ -1,30 +1,30 @@
 [package]
-name = "emily"
-version = "1.0.0"
+name = "donna"
+version = "1.1.0"
 edition = "2024"
 description = "Escucha tus reuniones, las transcribe en tu compu y guarda el texto en tiempo real."
 license = "Apache-2.0"
 publish = false
 
 [lib]
-name = "emily"
+name = "donna"
 
 # La barrita.
 [[bin]]
-name = "emily"
+name = "donna"
 path = "src/main.rs"
 test = false
 
 # La misma captura desde la terminal, para probar.
 [[bin]]
-name = "emily-cli"
-path = "src/bin/emily-cli.rs"
+name = "donna-cli"
+path = "src/bin/donna-cli.rs"
 test = false
 
 # Deja que un agente local lea las transcripciones.
 [[bin]]
-name = "emily-mcp"
-path = "src/bin/emily-mcp.rs"
+name = "donna-mcp"
+path = "src/bin/donna-mcp.rs"
 test = false
 
 [dependencies]
@@ -61,4 +61,4 @@ dbg_macro = "warn"
 undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "warn"
 cognitive_complexity = "warn" # máximo 15, en clippy.toml
-missing_errors_doc = "allow" # los errores se explican en su mensaje, para quien usa Emily
+missing_errors_doc = "allow" # los errores se explican en su mensaje, para quien usa Donna

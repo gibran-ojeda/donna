@@ -1,91 +1,107 @@
-# Emily
+# Donna
 
-Una barrita para Windows que escucha tus reuniones, las transcribe en vivo y guarda el texto.
+La asistente que escucha tus reuniones, las transcribe en vivo y se las pasa a tu agente de IA.
 
-La idea es que puedas poner atención a la reunión y tener a la mano lo que se dijo. Todo ocurre en tu compu, solo con CPU: Emily no se conecta a internet. Si quieres, un agente puede leer la transcripción y darte sugerencias.
+Donna convierte en texto lo que se dice en tus juntas, mientras se dice, y distingue quién habla. Todo pasa en tu propia compu: no necesita GPU, no se conecta a internet y cada frase queda guardada al momento.
+
+Tener la transcripción ya es una ventaja. Lo que la hace distinta es que se conecta con la IA que ya usas, como Claude o ChatGPT: tu agente sigue la junta contigo y te ayuda en ese momento. Te avisa si te mencionan, apunta los pendientes, te pone al corriente o te sugiere qué contestar.
+
+## ¿Por qué Donna?
+
+Por Donna, la de *Suits*. Las buenas asistentes escuchan todo.
 
 ## Qué hace
 
-- Transcribe lo que suena en la compu y tu micrófono ("Yo").
-- Distingue a los demás por su voz: "Persona 1", "Persona 2"... Si una frase es muy corta para saberlo, dice "Reunión".
-- Activa el micrófono solo mientras Teams o Chrome lo tienen abierto. En Ajustes lo puedes dejar siempre abierto, para dictar o grabar una plática en persona; ahí también separa las voces.
+- Transcribe lo que suena en la compu y tu micrófono.
+- Distingue a los demás por su voz. Si una frase es muy corta para saber de quién es, dice "Reunión".
+- Activa el micrófono solo mientras estás en una reunión; por ahora reconoce Teams y Google Meet en Chrome. También lo puedes dejar siempre abierto, para dictar o grabar una plática en persona.
 - Reconoce español e inglés en cada frase.
-- Avisa en la barrita si oye voz y no logra escribirla, o si se está atrasando.
+- Avisa si oye voz y no logra escribirla, o si se está atrasando.
 - Guarda cada frase al momento, en un archivo de texto por junta. La primera vez te pregunta en qué carpeta, y la puedes cambiar en Ajustes.
-
-## Punto de partida
-
-El reconocimiento de voz es de [tinyasr](https://github.com/dkaraush/tinyasr), un modelo pequeño y rápido hecho para correr en cualquier dispositivo. Para distinguir voces usa CAM++, de [WeSpeaker](https://github.com/wenet-e2e/wespeaker). Emily les pone encima la captura de audio de Windows, el guardado y la barrita.
 
 ## Cómo instalarla
 
-1. Baja el `.zip` de la [última versión](https://github.com/gibran-ojeda/emily/releases/latest) y descomprímelo completo. No separes `emily.exe` de la carpeta `modelos`.
-2. Abre `emily.exe` y presiona el botón rojo.
+Por ahora, Donna funciona solo en Windows.
+
+1. Baja el `.zip` de la [última versión](https://github.com/gibran-ojeda/donna/releases/latest) y descomprímelo completo. No separes `donna.exe` de la carpeta `modelos`.
+2. Abre `donna.exe` y presiona el botón rojo.
 
 Windows puede avisar que "protegió su PC", porque el programa no está firmado. Elige *Más información* y luego *Ejecutar de todas formas*, o compílala tú.
 
-## Cómo compilarla
+## Conéctala a tu agente de IA
 
-Necesitas Windows 11 y WSL con Docker y Git. Usa un disco de Windows (`/mnt/c/...`), porque el programa corre ahí. Dentro de WSL:
+Abre Donna y pega este mensaje en tu agente: Claude Code, la app de Claude, Codex, la app de ChatGPT o el que uses.
 
-```sh
-git clone https://github.com/gibran-ojeda/emily.git
-cd emily
-./preparar.sh   # baja tinyasr junto a esta carpeta, y los modelos
-./compilar.sh
+```text
+Conéctate a Donna, mi asistente de juntas. Es un servidor MCP local, por stdio. Su programa es donna-mcp.exe y está en la misma carpeta que donna.exe, que ahora tengo abierto: búscalo ahí.
+
+Agrégalo a tu configuración con el nombre donna, para todos mis proyectos. Si no puedes hacerlo tú, dime los pasos, y avísame si tengo que reiniciarte. Cuando quede conectado, y cada vez que uses Donna, empieza por su herramienta guia.
 ```
 
-Luego abre `dist/emily.exe`. Con `./empaquetar.sh` armas el mismo `.zip` que se publica.
+Si tu agente no la encuentra, en **Ajustes** de Donna presiona **Copiar mensaje**: es el mismo, con la ruta ya puesta.
 
-## Que un agente te acompañe
+Se hace una sola vez y sirve en todos tus proyectos. Tu agente tiene que correr en tu compu: las versiones web, como chatgpt.com, no la alcanzan.
 
-`emily-mcp.exe`, que viene junto a `emily.exe`, es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. No abre puertos, encuentra solo la carpeta que elegiste en la barrita y lo único que cambia es a qué proyecto pertenece cada junta.
+### Ya sabe qué hacer
 
-Se conecta una vez y sirve en todos tus proyectos. En Claude Code, desde PowerShell y con la ruta donde tengas Emily:
+Donna trae su propia skill, [la guía](src/guia.md), y se la da al agente cuando se conecta. Le explica cómo seguir una junta, en qué te puede ayudar y cuándo conviene hablar o quedarse callado.
 
-```powershell
-claude mcp add --scope user emily -- "C:\ruta\a\Emily\emily-mcp.exe"
-```
+Lo demás lo pone tu agente, que ya te conoce: cómo te gusta que te digan, tus proyectos y tu gente. Donna no guarda nada de eso.
 
-En la app de Claude, ve a Configuración > Desarrollador > Editar configuración, agrega esto y reinicia la app:
+### En una junta
 
-```json
-{ "mcpServers": { "emily": { "command": "C:\\ruta\\a\\Emily\\emily-mcp.exe" } } }
-```
+Presiona el botón rojo de Donna, abre tu agente en el proyecto de esa junta y dile: *"Conéctate a Donna y acompáñame en esta junta"*. Te dirá en qué puede ayudarte, y tú eliges.
 
-Presiona el botón rojo de Emily, abre el agente en el proyecto de esa junta y pídele: *"Conéctate a Emily, acompaña esta junta y avísame solo si hay algo que deba tener en cuenta"*.
+En Donna no eliges proyecto: la junta queda ligada a aquel desde el que se conecta el agente, y al terminar se guarda en una subcarpeta con ese nombre. Si nadie se conecta, se queda sin proyecto y la puedes asignar después: *"asigna la junta de hoy a Fulano"*.
 
-En Emily no eliges proyecto: la junta queda ligada a aquel desde el que se conecta el agente, y al terminar se guarda en una subcarpeta con ese nombre. Si nadie se conecta, se queda sin proyecto y la puedes asignar después: *"asigna la junta de hoy a Fulano"*.
-
-| Herramienta | Qué hace |
-| --- | --- |
-| `conectar` | Dice qué junta está en curso, en qué archivo y de qué proyecto. Si no tiene, la liga; si es de otro, avisa. |
-| `leer` | Da lo nuevo de la junta, y espera un poco si todavía no hay nada. |
-| `buscar`, `listar` | Solo en las juntas de ese proyecto. `listar` también muestra las que no tienen. |
-| `asignar` | Cambia una junta de proyecto. |
+### Lo que conviene saber
 
 - **Lo que lee el agente sí sale de tu compu**, hacia su proveedor. Sin agente conectado, todo se queda aquí.
-- El servidor solo contesta cuando le preguntan: el agente tiene que seguir consultando, y cada consulta gasta de tu plan.
-- **La separación por proyecto evita revolver clientes, pero no es un candado.** El agente dice en qué proyecto está, y Emily le cree. Si tiene permiso para leer tus archivos, también puede abrir las transcripciones por su cuenta.
+- Mientras acompaña una junta, el agente consulta a Donna cada pocos segundos, y eso gasta de tu plan.
+- **La separación por proyecto evita revolver clientes, pero no es un candado.** El agente dice en qué proyecto está, y Donna le cree. Si tiene permiso para leer tus archivos, también puede abrir las transcripciones por su cuenta.
 
 ## Antes de grabar
 
 - **Avisa a los demás.** En muchos lugares la ley pide su consentimiento.
-- **"Persona 1" es una suposición.** Puede juntar a dos personas de voz parecida o partir a una en dos. No la uses como prueba de quién dijo algo.
-- **El mute no es garantía.** Si te silencias en Teams o Meet, Emily podría seguir transcribiendo tu voz.
-- **Con el micrófono siempre abierto**, Emily capta a cualquiera que esté cerca mientras transcribes.
+- **Quién habla es una suposición.** Donna puede juntar a dos personas de voz parecida o partir a una en dos. No la uses como prueba de quién dijo algo.
+- **El mute no es garantía.** Si te silencias en Teams o Meet, Donna podría seguir transcribiendo tu voz.
+- **Con el micrófono siempre abierto**, Donna capta a cualquiera que esté cerca mientras transcribes.
 - Las transcripciones son texto sin cifrar en tu disco. Si eliges una carpeta sincronizada, como OneDrive, también se suben a la nube.
+
+## Cómo compilarla
+
+Necesitas Git, Docker y una terminal de Linux:
+
+```sh
+git clone https://github.com/gibran-ojeda/donna.git
+cd donna
+./preparar.sh     # baja tinyasr junto a esta carpeta, y los modelos
+./compilar.sh     # deja los programas en dist/
+./empaquetar.sh   # arma el mismo .zip que se publica
+```
+
+Lo que sale es para Windows, así que se abre ahí.
+
+Las reglas para colaborar están en [CONTRIBUTING.md](CONTRIBUTING.md), y las decisiones técnicas, en [notas/plan.md](notas/plan.md).
 
 ## Hacia dónde va
 
-1. Avisos por reglas de cada proyecto: que el agente entre solo cuando digan tu nombre o un tema que te importa.
-2. Capturas de pantalla según reglas: tiempo, nombres, temas o peticiones. Con ellas, "Persona 1" podrá tener su nombre.
-3. Soporte para Mac y Linux.
+- [ ] Reglas por proyecto: que el agente te pregunte qué te importa en cada uno, y entre solo cuando digan tu nombre o toquen esos temas.
+- [ ] Capturas de pantalla según reglas: tiempo, nombres, temas o peticiones. Con ellas, Donna podrá ponerle nombre a cada voz.
+- [ ] Donna en Linux, lista para instalar.
+- [ ] Donna en Mac.
 
-## Desarrollo y licencia
+## Reconocimientos
 
-Las reglas están en [CONTRIBUTING.md](CONTRIBUTING.md), y las decisiones técnicas, en [notas/plan.md](notas/plan.md).
+Donna existe gracias a dos modelos de pesos abiertos, tan pequeños que corren en el procesador de una laptop:
 
-Emily usa la [licencia Apache 2.0](LICENSE). Los créditos de terceros están en [NOTICE](NOTICE).
+- **[tinyasr](https://github.com/dkaraush/tinyasr)** convierte la voz en texto. Es un modelo pequeño y rápido, hecho para correr en cualquier dispositivo.
+- **CAM++**, de [WeSpeaker](https://github.com/wenet-e2e/wespeaker), saca la huella de cada voz, para distinguir quién habla.
+
+Donna pone lo demás: la captura de audio de Windows, el guardado, la barrita y la conexión con tu agente. Los otros créditos y licencias están en [NOTICE](NOTICE).
+
+## Licencia
+
+[Apache 2.0](LICENSE).
 
 *Última actualización: 2026-12-31 — Gibran Ojeda*

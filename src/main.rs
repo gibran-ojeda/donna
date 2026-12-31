@@ -1,22 +1,23 @@
-//! La barrita de Emily.
+//! La barrita de Donna.
 #![windows_subsystem = "windows"]
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use donna::ajustes::Ajustes;
+use donna::audio::Estado;
+use donna::mcp::invitacion;
+use donna::motor::{Aviso, Motor, Opciones, Pista, Problema};
+use donna::transcribir::Quien;
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
-use emily::ajustes::Ajustes;
-use emily::audio::Estado;
-use emily::motor::{Aviso, Motor, Opciones, Pista, Problema};
-use emily::transcribir::Quien;
 
 const ANCHO: f32 = 532.0;
 const ALTO: f32 = 56.0;
 const ALTO_ABIERTA: f32 = 320.0;
-const ALTO_AJUSTES: f32 = 236.0;
+const ALTO_AJUSTES: f32 = 300.0;
 
 const FONDO: Color32 = Color32::from_rgb(24, 25, 30);
 const BORDE: Color32 = Color32::from_rgb(54, 56, 66);
@@ -30,7 +31,7 @@ const AMBAR: Color32 = Color32::from_rgb(240, 180, 70);
 fn main() -> eframe::Result {
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Emily")
+            .with_title("Donna")
             .with_inner_size([ANCHO, ALTO])
             .with_decorations(false)
             .with_transparent(true)
@@ -39,7 +40,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Emily",
+        "Donna",
         opciones,
         Box::new(|cc| {
             usar_segoe(&cc.egui_ctx);
@@ -86,6 +87,8 @@ struct Barra {
     idioma: &'static str,
     panel: Panel,
     cerrar_al_guardar: bool,
+    /// Cuándo se copió el mensaje para el agente.
+    copiado: Option<Instant>,
     lineas: Vec<String>,
     parciales: [String; 2],
     niveles: [f32; 2],
@@ -107,6 +110,7 @@ impl Barra {
             idioma: "auto",
             panel: Panel::Nada,
             cerrar_al_guardar: false,
+            copiado: None,
             lineas: Vec::new(),
             parciales: Default::default(),
             niveles: [0.0; 2],
@@ -125,7 +129,7 @@ impl Barra {
                 let (tx, ctx) = (self.tx.clone(), ctx.clone());
                 let opciones = Opciones {
                     idioma: self.idioma.into(),
-                    wav: std::env::var("EMILY_WAV").ok(),
+                    wav: std::env::var("DONNA_WAV").ok(),
                     ..Opciones::por_defecto()
                 };
                 self.motor = Some(Motor::iniciar(opciones, move |aviso| {
@@ -200,7 +204,7 @@ impl Barra {
 
         let (texto, activo) = match &self.fase {
             Fase::Lista if self.error.is_some() => ("Error".to_string(), false),
-            Fase::Lista => ("Emily".to_string(), false),
+            Fase::Lista => ("Donna".to_string(), false),
             Fase::Cargando => ("Cargando…".to_string(), true),
             Fase::Grabando(desde) => (reloj(desde.elapsed()), true),
             Fase::Guardando => ("Guardando…".to_string(), false),
@@ -390,9 +394,27 @@ impl Barra {
         let carpeta = self.ajustes.transcripciones().display().to_string();
         ui.add(egui::Label::new(egui::RichText::new(&carpeta).color(TENUE).size(12.5)).truncate())
             .on_hover_text(carpeta);
+        ui.add_space(6.0);
+        self.conectar_agente(ui);
         if let Some(e) = &self.error {
             ui.label(egui::RichText::new(e).color(ROJO).size(12.5));
         }
+    }
+
+    /// Copia el mensaje con el que un agente se conecta solo.
+    fn conectar_agente(&mut self, ui: &mut Ui) {
+        let copiado = self.copiado.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Tu agente de IA").color(TEXTO).size(14.0));
+            if opcion(ui, if copiado { "Copiado" } else { "Copiar mensaje" }, copiado).clicked() {
+                let programa = std::env::current_exe().unwrap_or_default().with_file_name("donna-mcp.exe");
+                ui.ctx().copy_text(invitacion(&programa));
+                ui.ctx().request_repaint_after(Duration::from_secs(4));
+                self.copiado = Some(Instant::now());
+            }
+        });
+        let detalle = "Pégaselo a Claude, ChatGPT o Codex, y se conecta a Donna.";
+        ui.label(egui::RichText::new(detalle).color(TENUE).size(12.5));
     }
 
     /// De quién es lo que se oye en el micrófono.

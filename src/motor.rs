@@ -90,7 +90,7 @@ impl Motor {
             let avisar = Arc::new(avisar);
             // Un error de programación aquí dejaría la barra grabando sin escribir nada: mejor que se vea.
             let r = catch_unwind(AssertUnwindSafe(|| trabajar(opciones, &seguir, &niveles, &abierto, &avisar)))
-                .unwrap_or_else(|_| Err("Emily falló por dentro; lo que ya estaba escrito quedó guardado".into()));
+                .unwrap_or_else(|_| Err("Donna falló por dentro; lo que ya estaba escrito quedó guardado".into()));
             seguir.store(false, Relaxed); // si falló, que también paren las capturas
             avisar(Aviso::Fin(r.map_err(|e| e.to_string())));
         });
