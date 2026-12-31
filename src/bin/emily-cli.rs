@@ -1,0 +1,100 @@
+//! Emily en la terminal.
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use emily::audio::{self, Estado, Res};
+use emily::motor::{Aviso, Motor, Opciones};
+
+const AYUDA: &str = "\
+Uso: emily-cli [opciones]    Transcribe hasta que presiones Enter
+     emily-cli microfono     Muestra qué apps tienen abierto el micrófono
+
+  --salida ARCHIVO   Transcripción nueva (por defecto, transcripciones/<fecha>.txt)
+  --idioma auto|es|en  Idioma; auto lo reconoce en cada frase (por defecto, auto)
+  --nombres A,B      Nombres, apodos o términos que debe reconocer mejor
+  --apps A,B         Apps que activan el micrófono (por defecto, Teams y Chrome)
+  --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
+  --segundos N       Termina solo después de N segundos
+  --wav PREFIJO      Guarda también el audio: PREFIJO-compu.wav y PREFIJO-microfono.wav";
+
+fn lista(texto: &str) -> Vec<String> {
+    texto.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Option<u64>)> {
+    let mut o = Opciones::por_defecto();
+    let mut segundos = None;
+    while let Some(opcion) = args.next() {
+        let mut valor = || args.next().ok_or(format!("falta el valor de {opcion}"));
+        match opcion.as_str() {
+            "--salida" => o.salida = valor()?.into(),
+            "--idioma" => o.idioma = valor()?,
+            "--nombres" => o.nombres = lista(&valor()?),
+            "--apps" => o.apps = lista(&valor()?),
+            "--modelos" => o.modelos = valor()?.into(),
+            "--segundos" => segundos = Some(valor()?.parse()?),
+            "--wav" => o.wav = Some(valor()?),
+            _ => return Err(format!("no conozco la opción {opcion}\n\n{AYUDA}").into()),
+        }
+    }
+    Ok((o, segundos))
+}
+
+fn mostrar_microfonos() -> Res<()> {
+    let _com = windows_core::init_mta()?;
+    let usos = audio::apps_con_microfono(&wasapi::DeviceEnumerator::new()?)?;
+    if usos.is_empty() {
+        println!("Ninguna app tiene abierto el micrófono.");
+    }
+    for u in usos {
+        println!("{} usa {}", u.app, u.dispositivo.get_friendlyname()?);
+    }
+    Ok(())
+}
+
+fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
+    let salida = o.salida.clone();
+    let (tx, rx) = mpsc::channel();
+    let motor = Motor::iniciar(o, move |a| drop(tx.send(a)));
+    std::thread::spawn(move || {
+        match segundos {
+            Some(s) => std::thread::sleep(Duration::from_secs(s)),
+            None => drop(std::io::stdin().read_line(&mut String::new())),
+        }
+        motor.detener();
+    });
+    for aviso in rx {
+        match aviso {
+            Aviso::Escuchando if segundos.is_none() => eprintln!("Transcribiendo. Presiona Enter para terminar."),
+            Aviso::Escuchando => eprintln!("Transcribiendo."),
+            Aviso::Estado(p, Estado::Escuchando { dispositivo, app }) => {
+                eprintln!("{p:?}: {dispositivo}{}", app.map(|a| format!(" (lo abrió {a})")).unwrap_or_default());
+            }
+            Aviso::Estado(p, estado) => eprintln!("{p:?}: {estado:?}"),
+            Aviso::Linea(l) => println!("{l}"),
+            Aviso::Parcial(..) => {}
+            Aviso::Fin(r) => {
+                r?;
+                break;
+            }
+        }
+    }
+    eprintln!("Guardado en {}", salida.display());
+    Ok(())
+}
+
+fn main() -> Res<()> {
+    let mut args = std::env::args().skip(1).peekable();
+    match args.peek().map(String::as_str) {
+        Some("microfono") => mostrar_microfonos(),
+        Some("--ayuda" | "--help" | "-h") => {
+            println!("{AYUDA}");
+            Ok(())
+        }
+        _ => {
+            let (o, segundos) = leer_opciones(args)?;
+            transcribir(o, segundos)
+        }
+    }
+}

@@ -16,12 +16,16 @@ pub type Res<T> = Result<T, Box<dyn Error>>;
 /// Lo que espera tinyasr: mono, f32 en [-1, 1], 16 kHz.
 pub const HZ: u32 = 16_000;
 
-const BUFFER_HNS: i64 = 2_000_000; // 200 ms en unidades de 100 ns
+const BUFFER_HNS: i64 = 20_000_000; // 2 s en unidades de 100 ns: aguanta si la compu se atora
 const ESPERA: Duration = Duration::from_millis(10);
 /// Cada cuánto se revisa si cambió el dispositivo o si alguien abrió o cerró el micrófono.
 const REVISION: Duration = Duration::from_millis(500);
 /// Retraso a partir del cual se considera que no está llegando audio.
 const HUECO: u64 = HZ as u64 / 5;
+/// Mientras sigue llegando audio se tolera más retraso: rellenar ahí cortaría las palabras.
+const HUECO_CON_AUDIO: u64 = HZ as u64;
+/// Tiempo sin recibir audio para considerar que se detuvo.
+const PAUSA: Duration = Duration::from_millis(500);
 /// Margen que se deja sin rellenar, por si hay audio en camino.
 const MARGEN: u64 = HZ as u64 / 10;
 
@@ -33,6 +37,17 @@ pub enum Fuente {
     Compu,
     /// Solo mientras una de estas apps tenga abierto un micrófono.
     Microfono { apps: Vec<String> },
+}
+
+/// Lo que está haciendo una captura.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Estado {
+    Escuchando { dispositivo: String, app: Option<String> },
+    /// Ninguna app de reuniones tiene abierto el micrófono.
+    EnEspera,
+    /// Sin cancelación de eco: con bocinas, la reunión se cuela por el micrófono.
+    SinCancelacionDeEco,
+    Error(String),
 }
 
 /// Una app que está usando un micrófono ahora mismo.
@@ -91,22 +106,15 @@ fn nombre_proceso(pid: u32) -> String {
     ruta.rsplit('\\').next().unwrap_or(&ruta).to_string()
 }
 
-/// El dispositivo que toca capturar ahora y su descripción; `None` si no hay que captar nada.
-fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, String)>> {
+/// El dispositivo que toca capturar ahora y, si es micrófono, la app que lo abrió; `None` si no hay que captar nada.
+fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, Option<String>)>> {
     match fuente {
-        Fuente::Compu => {
-            let d = dispositivos.get_default_device(Direction::Render)?;
-            let nombre = d.get_friendlyname()?;
-            Ok(Some((d, nombre)))
-        }
+        Fuente::Compu => Ok(Some((dispositivos.get_default_device(Direction::Render)?, None))),
         Fuente::Microfono { apps } => match apps_con_microfono(dispositivos)?
             .into_iter()
             .find(|uso| apps.iter().any(|a| a.eq_ignore_ascii_case(&uso.app)))
         {
-            Some(uso) => {
-                let nombre = format!("{} (lo abrió {})", uso.dispositivo.get_friendlyname()?, uso.app);
-                Ok(Some((uso.dispositivo, nombre)))
-            }
+            Some(uso) => Ok(Some((uso.dispositivo, Some(uso.app)))),
             None => Ok(None),
         },
     }
@@ -114,30 +122,26 @@ fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Devic
 
 /// Entrega el audio a `recibir` hasta que devuelva `false`. El audio va siempre al paso
 /// del reloj desde `inicio`: si no hay nada que captar, llega silencio.
-pub fn capturar(fuente: &Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
+pub fn capturar(fuente: &Fuente, inicio: Instant, avisar: impl Fn(Estado), mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
     let _com = windows_core::init_mta()?;
     let dispositivos = DeviceEnumerator::new()?;
-    let mut entrega = Entrega { inicio, entregadas: 0, recibir: &mut recibir };
-    let etiqueta = match fuente {
-        Fuente::Compu => "Compu",
-        Fuente::Microfono { .. } => "Micrófono",
-    };
-    let mut ultimo_aviso = String::new();
-    let mut avisar = |texto: String| {
-        if texto != ultimo_aviso {
-            eprintln!("{etiqueta}: {texto}");
-            ultimo_aviso = texto;
+    let mut entrega = Entrega { inicio, entregadas: 0, ultimo_audio: None, recibir: &mut recibir };
+    let mut ultimo = None;
+    let mut avisar = |estado: Estado| {
+        if ultimo.as_ref() != Some(&estado) {
+            avisar(estado.clone());
+            ultimo = Some(estado);
         }
     };
 
     loop {
         let resultado = match elegir(fuente, &dispositivos) {
-            Ok(Some((dispositivo, nombre))) => {
-                avisar(format!("escuchando {nombre}"));
-                capturar_dispositivo(fuente, &dispositivos, &dispositivo, &mut entrega)
+            Ok(Some((dispositivo, app))) => {
+                avisar(Estado::Escuchando { dispositivo: dispositivo.get_friendlyname().unwrap_or_default(), app });
+                capturar_dispositivo(fuente, &dispositivos, &dispositivo, &mut entrega, &mut avisar)
             }
             Ok(None) => {
-                avisar("en espera, ninguna app de reuniones lo está usando".into());
+                avisar(Estado::EnEspera);
                 sleep(REVISION);
                 Ok(entrega.enviar(Vec::new()))
             }
@@ -148,7 +152,7 @@ pub fn capturar(fuente: &Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f3
             Ok(false) => return Ok(()),
             // Por ejemplo, se desconectó el dispositivo: se vuelve a intentar.
             Err(e) => {
-                avisar(format!("error, reintentando: {e}"));
+                avisar(Estado::Error(e.to_string()));
                 sleep(REVISION);
                 if !entrega.enviar(Vec::new()) {
                     return Ok(());
@@ -164,6 +168,7 @@ fn capturar_dispositivo(
     dispositivos: &DeviceEnumerator,
     dispositivo: &Device,
     entrega: &mut Entrega,
+    avisar: &mut dyn FnMut(Estado),
 ) -> Res<bool> {
     let id = dispositivo.get_id()?;
     let mut cliente = dispositivo.get_iaudioclient()?;
@@ -179,7 +184,7 @@ fn capturar_dispositivo(
     // Con un dispositivo de salida, pedir captura activa el loopback.
     cliente.initialize_client(&formato, Direction::Capture, modo, None)?;
     if matches!(fuente, Fuente::Microfono { .. }) && !cliente.is_aec_supported().unwrap_or(false) {
-        eprintln!("Micrófono: Windows no ofrece cancelación de eco aquí; con bocinas se puede colar la reunión.");
+        avisar(Estado::SinCancelacionDeEco);
     }
     let captura = cliente.get_audiocaptureclient()?;
     cliente.start_stream()?;
@@ -207,6 +212,7 @@ fn capturar_dispositivo(
 struct Entrega<'a> {
     inicio: Instant,
     entregadas: u64,
+    ultimo_audio: Option<Instant>,
     recibir: &'a mut dyn FnMut(Vec<f32>) -> bool,
 }
 
@@ -214,7 +220,12 @@ impl Entrega<'_> {
     /// Un bloque vacío significa que no llegó audio: se rellena con silencio si hace falta.
     fn enviar(&mut self, mut bloque: Vec<f32>) -> bool {
         // El hueco va antes del audio que llega, para no recorrer los tiempos.
-        let falta = silencio_faltante(self.inicio.elapsed(), self.entregadas + bloque.len() as u64);
+        let fluye = self.ultimo_audio.is_some_and(|t| t.elapsed() < PAUSA);
+        let tolerancia = if fluye { HUECO_CON_AUDIO } else { HUECO };
+        let falta = silencio_faltante(self.inicio.elapsed(), self.entregadas + bloque.len() as u64, tolerancia);
+        if !bloque.is_empty() {
+            self.ultimo_audio = Some(Instant::now());
+        }
         if falta > 0 {
             bloque.splice(0..0, std::iter::repeat_n(0.0, falta));
         }
@@ -226,9 +237,9 @@ impl Entrega<'_> {
 
 /// Windows no entrega muestras cuando nada suena. Devuelve cuántas muestras de silencio
 /// faltan para que el audio siga el paso del reloj.
-fn silencio_faltante(transcurrido: Duration, entregadas: u64) -> usize {
+fn silencio_faltante(transcurrido: Duration, entregadas: u64, tolerancia: u64) -> usize {
     let esperadas = transcurrido.as_millis() as u64 * HZ as u64 / 1000;
-    if esperadas > entregadas + HUECO {
+    if esperadas > entregadas + tolerancia {
         (esperadas - entregadas - MARGEN) as usize
     } else {
         0
@@ -250,14 +261,14 @@ mod tests {
 
     #[test]
     fn no_rellena_si_va_al_dia() {
-        assert_eq!(silencio_faltante(Duration::from_secs(1), 16_000), 0);
-        assert_eq!(silencio_faltante(Duration::from_secs(1), 12_800), 0);
-        assert_eq!(silencio_faltante(Duration::from_secs(1), 20_000), 0);
+        assert_eq!(silencio_faltante(Duration::from_secs(1), 16_000, HUECO), 0);
+        assert_eq!(silencio_faltante(Duration::from_secs(1), 12_800, HUECO), 0);
+        assert_eq!(silencio_faltante(Duration::from_secs(1), 20_000, HUECO), 0);
     }
 
     #[test]
     fn rellena_el_hueco_menos_el_margen() {
-        assert_eq!(silencio_faltante(Duration::from_secs(2), 16_000), 14_400);
+        assert_eq!(silencio_faltante(Duration::from_secs(2), 16_000, HUECO), 14_400);
     }
 
     #[test]
@@ -268,9 +279,24 @@ mod tests {
             true
         };
         let inicio = Instant::now() - Duration::from_secs(1);
-        Entrega { inicio, entregadas: 0, recibir: &mut recibir }.enviar(vec![0.5; 10]);
+        Entrega { inicio, entregadas: 0, ultimo_audio: None, recibir: &mut recibir }.enviar(vec![0.5; 10]);
         assert!(recibido.len() > 14_000 && recibido[0] == 0.0);
         assert_eq!(recibido[recibido.len() - 10..], [0.5; 10]);
+    }
+
+    #[test]
+    fn no_corta_el_audio_que_va_llegando() {
+        let mut total = 0;
+        let mut recibir = |b: Vec<f32>| {
+            total += b.len();
+            true
+        };
+        let inicio = Instant::now() - Duration::from_millis(500);
+        let ultimo_audio = Some(Instant::now());
+        let mut e = Entrega { inicio, entregadas: 0, ultimo_audio, recibir: &mut recibir };
+        e.enviar(vec![0.5; 160]);
+        e.enviar(Vec::new());
+        assert_eq!(total, 160);
     }
 
     #[test]
