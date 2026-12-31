@@ -18,13 +18,17 @@ const SEGUNDO: usize = HZ as usize;
 
 /// Idiomas entre los que elige `auto`.
 const IDIOMAS: [&str; 2] = ["es", "en"];
-/// Voz que hace falta para reconocer el idioma, y cada cuánto se revisa si ya la hay.
+/// Voz que hace falta para reconocer el idioma, y cada cuánto se revisa la frase en curso.
 const VOZ_MINIMA: usize = SEGUNDO * 3 / 2;
-const REVISAR_IDIOMA: usize = SEGUNDO / 2;
+const REVISAR: usize = SEGUNDO / 2;
 /// Seguridad mínima para cambiar de idioma.
 const SEGURIDAD: f32 = 0.8;
 /// Con esta voz ya no se insiste: se queda el idioma actual hasta la siguiente frase.
 const VOZ_MAXIMA: usize = SEGUNDO * 6;
+/// Con tanta voz seguida y ni una palabra nueva, el modelo se quedó mudo: casi siempre, por estar en otro idioma.
+const VOZ_SIN_TEXTO: usize = SEGUNDO * 3;
+/// En cuánto audio se junta esa voz, para que unos ruidos sueltos no cuenten.
+const VENTANA_SIN_TEXTO: usize = SEGUNDO * 10;
 /// Audio que se guarda para reconocer a quien dijo una frase: de sobra para la frase y la espera del modelo.
 const MEMORIA: usize = SEGUNDO * 30;
 
@@ -155,7 +159,11 @@ pub struct Transcriptor<'m> {
     nombres: Vec<String>,
     frases: Frases,
     parcial: String,
-    auto: Option<Turno>,
+    /// Reconoce el idioma de cada frase.
+    auto: bool,
+    turno: Turno,
+    /// Se oye voz, pero no sale texto en ningún idioma.
+    sin_texto: bool,
     quien: Quien,
     personas: Rc<RefCell<Personas>>,
     /// Audio reciente, para reconocer quién dijo cada frase.
@@ -189,10 +197,12 @@ impl Cinta {
     }
 }
 
-/// Audio de la frase en curso, para reconocer su idioma y repetirla si no era el actual.
+/// Audio de la frase en curso, para reconocer su idioma y repetirla si no era el actual o si no salió texto.
 #[derive(Default)]
 struct Turno {
     cinta: Cinta,
+    /// Muestra de la grabación en que se revisa si hubo voz sin texto; avanza con cada palabra nueva.
+    con_texto: usize,
     sin_revisar: usize,
     resuelto: bool,
 }
@@ -204,6 +214,20 @@ fn abrir_sesion<'m>(modelos: &'m Modelos, idioma: &str, nombres: &[String]) -> R
     let nombres: Vec<&str> = nombres.iter().map(String::as_str).collect();
     sesion.set_context_phrases(&nombres, tinyasr::DEFAULT_CONTEXT_SCORE);
     Ok(sesion)
+}
+
+/// Cuántas palabras dejaron estos eventos, entre finales y parciales.
+fn contar_palabras(eventos: &[Event]) -> usize {
+    let mut finales = 0;
+    let mut parciales = 0;
+    for e in eventos {
+        match e {
+            Event::Commit(palabras) => finales += palabras.len(),
+            Event::Partial { open, tail } => parciales = open.len() + tail.len(),
+            _ => {}
+        }
+    }
+    finales + parciales
 }
 
 impl<'m> Transcriptor<'m> {
@@ -224,7 +248,9 @@ impl<'m> Transcriptor<'m> {
             nombres: nombres.to_vec(),
             frases: Frases::default(),
             parcial: String::new(),
-            auto: auto.then(Turno::default),
+            auto,
+            turno: Turno::default(),
+            sin_texto: false,
             quien,
             personas,
             cinta: Cinta::default(),
@@ -243,17 +269,28 @@ impl<'m> Transcriptor<'m> {
         partes.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
     }
 
+    /// Se oye voz, pero no se logra pasar a texto.
+    #[must_use]
+    pub fn sin_texto(&self) -> bool {
+        self.sin_texto
+    }
+
     /// Devuelve las frases que quedaron completas con este audio.
     pub fn escuchar(&mut self, audio: &[f32]) -> Res<Vec<String>> {
-        if let Some(t) = &mut self.auto {
-            t.cinta.audio.extend_from_slice(audio);
-            t.sin_revisar += audio.len();
-        }
+        self.turno.cinta.audio.extend_from_slice(audio);
+        self.turno.sin_revisar += audio.len();
         self.cinta.audio.extend_from_slice(audio);
         self.cinta.recortar(self.cinta.fin().saturating_sub(MEMORIA));
         let eventos = self.sesion.push(audio);
+        let antes = self.parcial.clone();
         let mut frases = self.frases(eventos);
-        frases.extend(self.revisar_idioma()?);
+        if !frases.is_empty() || self.parcial != antes {
+            self.anotar_texto();
+        }
+        if self.turno.sin_revisar >= REVISAR {
+            self.turno.sin_revisar = 0;
+            frases.extend(self.revisar()?);
+        }
         frases.iter().map(|f| self.firmar(f)).collect()
     }
 
@@ -274,19 +311,68 @@ impl<'m> Transcriptor<'m> {
         Ok(frase.linea(&persona.map_or(self.quien.nombre().into(), |n| format!("Persona {n}"))))
     }
 
-    /// Si la frase en curso está en otro idioma, la repite desde el principio en una sesión nueva.
-    fn revisar_idioma(&mut self) -> Res<Vec<Frase>> {
-        let Some(t) = &mut self.auto else { return Ok(Vec::new()) };
-        if t.resuelto || t.sin_revisar < REVISAR_IDIOMA {
-            return Ok(Vec::new());
-        }
-        t.sin_revisar = 0;
-        let voz = self.modelos.idioma.speech(&t.cinta.audio).unwrap_or_default();
+    fn anotar_texto(&mut self) {
+        self.turno.con_texto = self.turno.cinta.fin();
+        self.sin_texto = false;
+    }
+
+    fn revisar(&mut self) -> Res<Vec<Frase>> {
+        let t = &mut self.turno;
+        let fin = t.cinta.fin();
+        t.con_texto = t.con_texto.max(fin.saturating_sub(VENTANA_SIN_TEXTO));
+        let voz = self.modelos.idioma.speech(t.cinta.tramo(t.con_texto, fin)).unwrap_or_default();
         if voz.is_empty() {
             // Puro silencio: basta con guardar el último segundo, por si ahí arranca la voz.
-            t.cinta.recortar(t.cinta.fin().saturating_sub(SEGUNDO));
-            return Ok(Vec::new());
+            t.con_texto = t.con_texto.max(fin.saturating_sub(SEGUNDO));
         }
+        if self.parcial.is_empty() {
+            t.cinta.recortar(t.con_texto.saturating_sub(SEGUNDO));
+        }
+        if voz.len() >= VOZ_SIN_TEXTO {
+            return self.rescatar(&voz);
+        }
+        if self.auto && !t.resuelto { self.revisar_idioma() } else { Ok(Vec::new()) }
+    }
+
+    /// El modelo se quedó mudo: repite el audio pendiente en sesiones nuevas y se queda con la que saque más texto.
+    /// Sin esto, un idioma mal reconocido no se volvía a revisar, porque eso pasa al terminar una frase.
+    fn rescatar(&mut self, voz: &[f32]) -> Res<Vec<Frase>> {
+        let actual = self.sesion.lang().to_string();
+        let idiomas = if self.auto { IDIOMAS.to_vec() } else { vec![actual.as_str()] };
+        let probable = reconocer(&self.modelos.idioma, voz).0;
+        let (audio, desde) = (self.turno.cinta.audio.clone(), self.turno.cinta.desde);
+        let mut mejor = None;
+        let mut puntos = 0;
+        for idioma in idiomas {
+            let mut sesion = abrir_sesion(self.modelos, idioma, &self.nombres)?;
+            let eventos = sesion.push(&audio);
+            // En el idioma equivocado también salen palabras, pero menos.
+            let p = contar_palabras(&eventos) * if idioma == probable { 2 } else { 1 };
+            if p > puntos {
+                (mejor, puntos) = (Some((sesion, eventos)), p);
+            }
+        }
+        self.turno.con_texto = self.turno.cinta.fin();
+        self.turno.resuelto = mejor.is_some();
+        self.sin_texto = mejor.is_none();
+        let Some((sesion, eventos)) = mejor else { return Ok(Vec::new()) };
+        Ok(self.usar_sesion(sesion, desde, eventos))
+    }
+
+    /// Sigue con una sesión nueva, que ya oyó la grabación a partir de la muestra `desde`.
+    fn usar_sesion(&mut self, sesion: Session<'m>, desde: usize, eventos: Vec<Event>) -> Vec<Frase> {
+        self.sesion = sesion;
+        self.base = a_segundos(desde);
+        self.parcial.clear();
+        let mut frases: Vec<Frase> = self.frases.cerrar().into_iter().collect();
+        frases.extend(self.frases(eventos));
+        frases
+    }
+
+    /// Si la frase en curso está en otro idioma, la repite desde el principio en una sesión nueva.
+    fn revisar_idioma(&mut self) -> Res<Vec<Frase>> {
+        let t = &mut self.turno;
+        let voz = self.modelos.idioma.speech(&t.cinta.audio).unwrap_or_default();
         if voz.len() < VOZ_MINIMA {
             return Ok(Vec::new());
         }
@@ -296,13 +382,9 @@ impl<'m> Transcriptor<'m> {
             return Ok(Vec::new());
         }
         let (audio, desde) = (t.cinta.audio.clone(), t.cinta.desde);
-        self.sesion = abrir_sesion(self.modelos, idioma, &self.nombres)?;
-        self.base = a_segundos(desde);
-        self.parcial.clear();
-        let mut frases: Vec<Frase> = self.frases.cerrar().into_iter().collect();
-        let eventos = self.sesion.push(&audio);
-        frases.extend(self.frases(eventos));
-        Ok(frases)
+        let mut sesion = abrir_sesion(self.modelos, idioma, &self.nombres)?;
+        let eventos = sesion.push(&audio);
+        Ok(self.usar_sesion(sesion, desde, eventos))
     }
 
     fn frases(&mut self, eventos: Vec<Event>) -> Vec<Frase> {
@@ -315,11 +397,11 @@ impl<'m> Transcriptor<'m> {
                         p.end += self.base;
                     }
                     frases.extend(self.frases.agregar(&palabras));
-                    if let (Some(t), Some(ultima)) = (&mut self.auto, palabras.last()) {
-                        t.cinta.recortar(a_muestras(ultima.end));
+                    if let Some(ultima) = palabras.last() {
+                        self.turno.cinta.recortar(a_muestras(ultima.end));
                         // Terminó la frase: la siguiente puede venir en otro idioma.
                         if self.frases.abierta.is_empty() {
-                            t.resuelto = false;
+                            self.turno.resuelto = false;
                         }
                     }
                 }
@@ -366,13 +448,57 @@ mod tests {
         assert_eq!(c.tramo(50, 60), [0.0; 0]);
     }
 
+    fn voces() -> Vec<f32> {
+        let mut wav = hound::WavReader::open("dist/voces/bilingue.wav").unwrap();
+        wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect()
+    }
+
+    fn modelos() -> Modelos {
+        cargar_modelos(Path::new("../tinyasr/models"), Path::new("modelos/voxceleb_CAM++.onnx")).unwrap()
+    }
+
+    #[test]
+    #[ignore = "necesita los modelos y las voces de revisar.sh"]
+    fn se_recupera_si_el_modelo_se_queda_mudo() {
+        let (audio, modelos) = (voces(), modelos());
+        for idioma in ["auto", "es"] {
+            let mut t = Transcriptor::nuevo(&modelos, idioma, Quien::Cuarto, Rc::default(), &[]).unwrap();
+            // Una sesión terminada recibe audio y no devuelve nada, y el idioma ya no se revisa.
+            t.sesion.finish();
+            t.turno.resuelto = true;
+            let mut lineas = Vec::new();
+            for bloque in audio.chunks(1600) {
+                lineas.extend(t.escuchar(bloque).unwrap());
+            }
+            lineas.extend(t.terminar().unwrap());
+            let texto = lineas.join("\n");
+            assert!(texto.contains("Buenos días a todos"), "se perdió lo dicho mientras estaba mudo: {texto}");
+            assert!(texto.contains("la entrega queda para el viernes"), "{texto}");
+        }
+    }
+
+    #[test]
+    #[ignore = "necesita los modelos y las voces de revisar.sh"]
+    fn avisa_si_hay_voz_pero_no_texto() {
+        let modelos = modelos();
+        let mut t = Transcriptor::nuevo(&modelos, "auto", Quien::Cuarto, Rc::default(), &[]).unwrap();
+        for bloque in vec![0.0; SEGUNDO * 20].chunks(1600) {
+            t.escuchar(bloque).unwrap();
+        }
+        assert!(!t.sin_texto(), "el silencio no es una falla");
+        assert!(t.turno.cinta.audio.len() <= SEGUNDO * 3, "el silencio no se acumula");
+        t.sin_texto = true;
+        for bloque in voces().chunks(1600).take(40) {
+            t.escuchar(bloque).unwrap();
+        }
+        assert!(!t.sin_texto(), "al volver el texto se quita el aviso");
+    }
+
     /// Usa los modelos y las voces que genera `revisar.sh`.
     #[test]
     #[ignore = "necesita los modelos y las voces de revisar.sh"]
     fn sigue_el_cambio_de_idioma_y_de_persona() {
-        let mut wav = hound::WavReader::open("dist/voces/bilingue.wav").unwrap();
-        let audio: Vec<f32> = wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect();
-        let modelos = cargar_modelos(Path::new("../tinyasr/models"), Path::new("modelos/voxceleb_CAM++.onnx")).unwrap();
+        let (audio, modelos) = (voces(), modelos());
         let mut t = Transcriptor::nuevo(&modelos, "auto", Quien::Reunion, Rc::default(), &[]).unwrap();
         let mut lineas = Vec::new();
         for bloque in audio.chunks(1600) {

@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 use emily::ajustes::Ajustes;
 use emily::audio::Estado;
-use emily::motor::{Aviso, Motor, Opciones, Pista};
+use emily::motor::{Aviso, Motor, Opciones, Pista, Problema};
 use emily::transcribir::Quien;
 
 const ANCHO: f32 = 532.0;
@@ -90,6 +90,7 @@ struct Barra {
     parciales: [String; 2],
     niveles: [f32; 2],
     estados: [Option<Estado>; 2],
+    problemas: [Option<Problema>; 2],
     error: Option<String>,
 }
 
@@ -110,6 +111,7 @@ impl Barra {
             parciales: Default::default(),
             niveles: [0.0; 2],
             estados: [None, None],
+            problemas: [None; 2],
             error: None,
         }
     }
@@ -151,6 +153,7 @@ impl Barra {
                     }
                 }
                 Aviso::Estado(p, e) => self.estados[p as usize] = Some(e),
+                Aviso::Problema(p, problema) => self.problemas[p as usize] = problema,
                 Aviso::Linea(l) => self.lineas.push(l),
                 Aviso::Parcial(p, t) => self.parciales[p as usize] = t,
                 Aviso::Fin(r) => {
@@ -159,6 +162,10 @@ impl Barra {
                     self.motor = None;
                     self.parciales = Default::default();
                     self.estados = [None, None];
+                    self.problemas = [None; 2];
+                    if self.error.is_some() {
+                        self.mostrar(ctx, Panel::Texto);
+                    }
                     if self.cerrar_al_guardar {
                         if self.error.is_none() {
                             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -395,7 +402,10 @@ impl Barra {
 
     fn medidor(&self, ui: &mut Ui, nombre: &str, pista: Pista, izquierda: Pos2) {
         let i = pista as usize;
+        let problema = self.problemas[i].map(explicar);
+        let nombre = problema.map_or(nombre, |(corto, _)| corto);
         let (color, detalle) = match &self.estados[i] {
+            _ if let Some((_, largo)) = problema => (AMBAR, largo.to_string()),
             None => (TENUE, "Sin grabar".to_string()),
             Some(Estado::Escuchando { dispositivo, app: None }) => (VERDE, dispositivo.clone()),
             Some(Estado::Escuchando { dispositivo, app: Some(app) }) => {
@@ -414,7 +424,13 @@ impl Barra {
 
         let p = ui.painter();
         p.circle_filled(izquierda + vec2(4.0, -7.0), 3.0, color);
-        p.text(izquierda + vec2(12.0, -7.0), Align2::LEFT_CENTER, nombre, FontId::proportional(12.5), TENUE);
+        p.text(
+            izquierda + vec2(12.0, -7.0),
+            Align2::LEFT_CENTER,
+            nombre,
+            FontId::proportional(12.5),
+            if problema.is_some() { AMBAR } else { TENUE },
+        );
         let riel = Rect::from_min_size(izquierda + vec2(0.0, 6.0), vec2(80.0, 4.0));
         p.rect_filled(riel, 2.0, REALCE);
         // De -60 dB a 0 dB, para que la voz normal se note.
@@ -437,6 +453,9 @@ impl Barra {
                 .filter(|(_, t)| !t.is_empty())
             {
                 ui.label(egui::RichText::new(format!("{quien}: {t}")).color(TENUE).size(14.0));
+            }
+            for (_, largo) in self.problemas.iter().flatten().copied().map(explicar) {
+                ui.label(egui::RichText::new(largo).color(AMBAR).size(14.0));
             }
             if self.lineas.is_empty() && self.parciales.iter().all(String::is_empty) && self.error.is_none() {
                 ui.label(egui::RichText::new("Aquí aparece la transcripción.").color(TENUE).size(14.0));
@@ -514,6 +533,19 @@ fn icono_carpeta(ui: &Ui, c: Pos2) {
     let puntos = [(-7.0, -5.0), (-2.0, -5.0), (0.0, -3.0), (7.0, -3.0), (7.0, 5.5), (-7.0, 5.5)];
     ui.painter()
         .add(egui::Shape::closed_line(puntos.iter().map(|&(x, y)| c + vec2(x, y)).collect(), Stroke::new(1.5, TEXTO)));
+}
+
+/// El problema en una o dos palabras, para la barra, y qué hacer.
+fn explicar(problema: Problema) -> (&'static str, &'static str) {
+    match problema {
+        Problema::SinTexto => (
+            "Sin texto",
+            "Oigo voz, pero no logro escribirla. Prueba a elegir ES o EN en lugar de AUTO, o a acercarte.",
+        ),
+        Problema::Atraso => {
+            ("Atrasado", "La compu no alcanza a escribir al paso de la voz. No se pierde nada: se pone al corriente.")
+        }
+    }
 }
 
 fn reloj(t: Duration) -> String {

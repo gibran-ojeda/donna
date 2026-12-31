@@ -82,6 +82,8 @@ fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
                 eprintln!("{p:?}: {dispositivo}{}", app.map_or_else(String::new, |a| format!(" (lo abrió {a})")));
             }
             Aviso::Estado(p, estado) => eprintln!("{p:?}: {estado:?}"),
+            Aviso::Problema(p, Some(problema)) => eprintln!("{p:?}: {problema:?}"),
+            Aviso::Problema(p, None) => eprintln!("{p:?}: el texto ya va bien"),
             Aviso::Linea(l) => println!("{l}"),
             Aviso::Parcial(..) => {}
             Aviso::Fin(r) => {

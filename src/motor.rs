@@ -2,13 +2,14 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::ajustes::Ajustes;
 use crate::audio::{self, Estado, Fuente};
@@ -40,10 +41,21 @@ pub enum Pista {
     Microfono,
 }
 
+/// La grabación sigue, pero el texto no va bien.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problema {
+    /// Se oye voz y no sale texto en ningún idioma.
+    SinTexto,
+    /// La compu no alcanza a transcribir al paso de la voz. No se pierde nada.
+    Atraso,
+}
+
 pub enum Aviso {
     /// Los modelos ya cargaron y empezó la captura.
     Escuchando,
     Estado(Pista, Estado),
+    /// Empezó un problema en esa pista, o se quitó.
+    Problema(Pista, Option<Problema>),
     /// Una frase final, ya guardada en el archivo.
     Linea(String),
     /// Lo que se va oyendo; reemplaza al parcial anterior de esa pista.
@@ -56,6 +68,8 @@ pub enum Aviso {
 /// trae ruido del cuarto, y subirlo de más lo convertiría en voz falsa.
 const GANANCIA_COMPU: f32 = 10_000.0;
 const GANANCIA_MICROFONO: f32 = 20.0;
+/// Retraso del texto que ya amerita avisar.
+const ATRASO: Duration = Duration::from_secs(10);
 
 /// Una transcripción en marcha.
 pub struct Motor {
@@ -74,7 +88,9 @@ impl Motor {
         let (seguir, niveles, abierto) = (motor.seguir.clone(), motor.niveles.clone(), motor.microfono_abierto.clone());
         thread::spawn(move || {
             let avisar = Arc::new(avisar);
-            let r = trabajar(opciones, &seguir, &niveles, &abierto, &avisar);
+            // Un error de programación aquí dejaría la barra grabando sin escribir nada: mejor que se vea.
+            let r = catch_unwind(AssertUnwindSafe(|| trabajar(opciones, &seguir, &niveles, &abierto, &avisar)))
+                .unwrap_or_else(|_| Err("Emily falló por dentro; lo que ya estaba escrito quedó guardado".into()));
             seguir.store(false, Relaxed); // si falló, que también paren las capturas
             avisar(Aviso::Fin(r.map_err(|e| e.to_string())));
         });
@@ -106,6 +122,10 @@ fn crear_wav(ruta: String) -> Res<Wav> {
     Ok(Wav::create(ruta, formato)?)
 }
 
+fn buscar_problema(transcriptor: &Transcriptor, retraso: Duration) -> Option<Problema> {
+    if transcriptor.sin_texto() { Some(Problema::SinTexto) } else { (retraso > ATRASO).then_some(Problema::Atraso) }
+}
+
 fn trabajar(
     o: Opciones,
     seguir: &Arc<AtomicBool>,
@@ -133,7 +153,7 @@ fn trabajar(
     ] {
         let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
         let transcriptor = Transcriptor::nuevo(&modelos, &o.idioma, quien, Rc::clone(&personas), &o.nombres)?;
-        pistas.push((pista, transcriptor, wav, String::new()));
+        pistas.push((pista, transcriptor, wav, String::new(), None));
 
         let (tx, seguir, niveles, avisar) = (tx.clone(), seguir.clone(), niveles.clone(), avisar.clone());
         let mut ganancia = Ganancia::nueva(maxima);
@@ -147,7 +167,8 @@ fn trabajar(
                     let pico = bloque.iter().fold(0f32, |p, m| p.max(m.abs()));
                     // En f32 no negativos, comparar los bits equivale a comparar los valores.
                     niveles[pista as usize].fetch_max(pico.to_bits(), Relaxed);
-                    seguir.load(Relaxed) && (bloque.is_empty() || tx.send((pista as usize, bloque)).is_ok())
+                    seguir.load(Relaxed)
+                        && (bloque.is_empty() || tx.send((pista as usize, Instant::now(), bloque)).is_ok())
                 },
             );
             if let Err(e) = r {
@@ -165,8 +186,8 @@ fn trabajar(
         }
         Ok(archivo.flush()?)
     };
-    for (n, bloque) in rx {
-        let (pista, transcriptor, wav, parcial) = &mut pistas[n];
+    for (n, llegada, bloque) in rx {
+        let (pista, transcriptor, wav, parcial, problema) = &mut pistas[n];
         if let Some(wav) = wav {
             for &m in &bloque {
                 wav.write_sample(m)?;
@@ -181,8 +202,13 @@ fn trabajar(
             avisar(Aviso::Parcial(*pista, nuevo.clone()));
             *parcial = nuevo;
         }
+        let ahora = buscar_problema(transcriptor, llegada.elapsed());
+        if ahora != *problema {
+            avisar(Aviso::Problema(*pista, ahora));
+            *problema = ahora;
+        }
     }
-    for (_, transcriptor, wav, _) in pistas {
+    for (_, transcriptor, wav, ..) in pistas {
         guardar(transcriptor.terminar()?)?;
         if let Some(wav) = wav {
             wav.finalize()?;

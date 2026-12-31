@@ -54,7 +54,7 @@ pub struct EnCurso {
     juntas: Juntas,
     nombre: String,
     ruta: PathBuf,
-    _candado: File,
+    candado: File,
 }
 
 /// Minúsculas y sin acentos, para que "reunion" encuentre "Reunión".
@@ -136,7 +136,7 @@ impl Juntas {
         juntas.acomodar();
         let registro = json!({ "junta": nombre, "ruta": ruta });
         std::fs::write(juntas.carpeta.join(REGISTRO), format!("{registro:#}\n"))?;
-        Ok(EnCurso { juntas, nombre, ruta: ruta.into(), _candado: candado })
+        Ok(EnCurso { juntas, nombre, ruta: ruta.into(), candado })
     }
 
     /// Lleva a su proyecto las juntas terminadas que ya tienen uno.
@@ -154,6 +154,8 @@ impl EnCurso {
     /// Cierra el registro y acomoda la junta en su proyecto. Devuelve dónde quedó.
     pub fn terminar(self) -> Res<PathBuf> {
         let _ = std::fs::remove_file(self.juntas.carpeta.join(REGISTRO));
+        drop(self.candado);
+        let _ = std::fs::remove_file(self.juntas.carpeta.join(CANDADO));
         self.juntas.acomodar();
         let fichas = self.juntas.fichas()?;
         let ruta = fichas.into_iter().find(|f| f.nombre == self.nombre).map(|f| f.ruta);
@@ -444,6 +446,7 @@ pub(crate) mod tests {
         assert!(Juntas::empezar(&j.carpeta.join("2026-01-04_10-00-00.txt")).is_err(), "solo una Emily a la vez");
         let final_ = en_curso.terminar().unwrap();
         assert_eq!(final_, j.carpeta.join("Pepito").join(format!("{nombre}.txt")));
+        assert!(!j.carpeta.join(CANDADO).exists() && !j.carpeta.join(REGISTRO).exists(), "no deja archivos suyos");
         assert!(final_.exists() && !ruta.exists() && !j.ruta_etiqueta(nombre).exists());
         assert!(j.leer(Some("Pepito"), Some(&format!("{nombre}:0")), 30).unwrap().contains("terminada"));
     }

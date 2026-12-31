@@ -19,6 +19,10 @@ const VOZ_PARA_ALTA: usize = SEGUNDO * 3 / 2;
 /// Parecido mínimo (coseno, de -1 a 1) para decir que es la misma persona.
 /// Más alto inventa personas; más bajo junta a las que suenan parecido. Medido en notas/plan.md.
 const PARECIDO: f32 = 0.4;
+/// A quien se le ha oído menos de esto apenas se le conoce: su huella todavía no es confiable y basta un
+/// parecido menor. Si no, un "hola, hola" al empezar contaba como otra persona.
+const VOZ_CONOCIDA: usize = SEGUNDO * 5 / 2;
+const PARECIDO_AL_CONOCER: f32 = 0.25;
 
 /// Lo que espera CAM++: 80 bandas de frecuencia por cada marco de 25 ms, uno cada 10 ms.
 const MARCO: usize = 400;
@@ -144,8 +148,8 @@ impl Huellas {
 /// Las personas que han hablado, en orden de aparición.
 #[derive(Default)]
 pub struct Personas {
-    /// Suma de las huellas de cada una.
-    sumas: Vec<Vec<f32>>,
+    /// Suma de las huellas de cada una y cuánta voz se le ha oído.
+    conocidas: Vec<(Vec<f32>, usize)>,
 }
 
 impl Personas {
@@ -155,16 +159,18 @@ impl Personas {
     }
 
     fn asignar(&mut self, huella: &[f32], voz: usize) -> Option<usize> {
-        let parecidos = self.sumas.iter().map(|s| parecido(&normalizar(s.clone()), huella));
+        let parecidos = self.conocidas.iter().map(|(s, _)| parecido(&normalizar(s.clone()), huella));
         let mejor = parecidos.enumerate().max_by(|a, b| a.1.total_cmp(&b.1));
         match mejor {
-            Some((n, p)) if p >= PARECIDO => {
-                self.sumas[n].iter_mut().zip(huella).for_each(|(s, h)| *s += h);
+            Some((n, p)) if p >= if self.conocidas[n].1 < VOZ_CONOCIDA { PARECIDO_AL_CONOCER } else { PARECIDO } => {
+                let (suma, oida) = &mut self.conocidas[n];
+                suma.iter_mut().zip(huella).for_each(|(s, h)| *s += h);
+                *oida += voz;
                 Some(n + 1)
             }
             _ if voz >= VOZ_PARA_ALTA => {
-                self.sumas.push(huella.to_vec());
-                Some(self.sumas.len())
+                self.conocidas.push((huella.to_vec(), voz));
+                Some(self.conocidas.len())
             }
             _ => None,
         }
@@ -184,6 +190,17 @@ mod tests {
         assert_eq!(p.asignar(&beto, VOZ_PARA_ALTA), Some(2));
         assert_eq!(p.asignar(&[0.8, 0.0, 0.6], SEGUNDO), Some(1), "una frase corta sí puede ser de alguien conocido");
         assert_eq!(p.asignar(&beto, SEGUNDO), Some(2));
+    }
+
+    #[test]
+    fn un_saludo_corto_no_es_otra_persona() {
+        let mut p = Personas::default();
+        let (saludo, despues) = ([1.0, 0.0], [0.3, 0.953_939_2]);
+        assert_eq!(p.asignar(&saludo, VOZ_PARA_ALTA), Some(1));
+        assert_eq!(p.asignar(&despues, VOZ_CONOCIDA), Some(1), "apenas se le conocía");
+        let mut p = Personas::default();
+        assert_eq!(p.asignar(&saludo, VOZ_CONOCIDA), Some(1));
+        assert_eq!(p.asignar(&despues, VOZ_CONOCIDA), Some(2), "ya se le conocía y no se parece");
     }
 
     #[test]
