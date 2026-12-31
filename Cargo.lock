@@ -431,6 +431,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "donna"
+version = "1.1.0"
+dependencies = [
+ "eframe",
+ "flate2",
+ "hound",
+ "realfft",
+ "rfd",
+ "serde_json",
+ "tinyasr",
+ "tract-onnx",
+ "wasapi",
+ "windows-core",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -564,22 +580,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "81529a8267210f2d5956e1b248113915992b98046a2815a1e3e9989bf30e2c75"
 dependencies = [
  "bytemuck",
-]
-
-[[package]]
-name = "donna"
-version = "1.1.0"
-dependencies = [
- "eframe",
- "flate2",
- "hound",
- "realfft",
- "rfd",
- "serde_json",
- "tinyasr",
- "tract-onnx",
- "wasapi",
- "windows-core",
 ]
 
 [[package]]
