@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use crate::ajustes::Ajustes;
 use crate::audio::{self, Estado, Fuente};
+use crate::juntas::Juntas;
 use crate::ritmo::Ganancia;
 use crate::transcribir::{self, Quien, Transcriptor};
 use crate::{HZ, Res, carpeta, windows};
@@ -47,8 +48,8 @@ pub enum Aviso {
     Linea(String),
     /// Lo que se va oyendo; reemplaza al parcial anterior de esa pista.
     Parcial(Pista, String),
-    /// Terminó; con el error, si lo hubo.
-    Fin(Result<(), String>),
+    /// Terminó; con el archivo guardado o el error.
+    Fin(Result<PathBuf, String>),
 }
 
 /// Cuánto se puede subir cada pista. El silencio de la compu es perfecto; el del micrófono
@@ -111,11 +112,9 @@ fn trabajar(
     niveles: &Arc<[AtomicU32; 2]>,
     abierto: &Arc<AtomicBool>,
     avisar: &Arc<impl Fn(Aviso) + Send + Sync + 'static>,
-) -> Res<()> {
+) -> Res<PathBuf> {
     let modelos = transcribir::cargar_modelos(&o.modelos, &o.huella)?;
-    if let Some(carpeta) = o.salida.parent() {
-        std::fs::create_dir_all(carpeta)?;
-    }
+    let en_curso = Juntas::empezar(&o.salida)?;
     let mut archivo = OpenOptions::new().create_new(true).write(true).open(&o.salida)?;
 
     let (tx, rx) = mpsc::channel();
@@ -189,7 +188,8 @@ fn trabajar(
             wav.finalize()?;
         }
     }
-    Ok(())
+    drop(archivo);
+    en_curso.terminar()
 }
 
 impl Opciones {

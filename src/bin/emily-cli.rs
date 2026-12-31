@@ -65,7 +65,6 @@ fn mostrar_microfonos() -> Res<()> {
 }
 
 fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
-    let salida = o.salida.clone();
     let (tx, rx) = mpsc::channel();
     let motor = Motor::iniciar(o, move |a| drop(tx.send(a)));
     std::thread::spawn(move || {
@@ -86,12 +85,11 @@ fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
             Aviso::Linea(l) => println!("{l}"),
             Aviso::Parcial(..) => {}
             Aviso::Fin(r) => {
-                r?;
+                eprintln!("Guardado en {}", r?.display());
                 break;
             }
         }
     }
-    eprintln!("Guardado en {}", salida.display());
     Ok(())
 }
 

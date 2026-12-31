@@ -33,7 +33,7 @@ Luego abre `dist/emily.exe` y presiona el botón rojo. Si mueves `emily.exe` a o
 
 ## Que un agente te acompañe
 
-`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. Solo lee, no abre puertos y encuentra solo la junta más nueva, en la carpeta que elegiste en la barrita. Tiene tres herramientas: `leer` (lo nuevo), `buscar` y `listar`.
+`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. No abre puertos, encuentra solo la carpeta que elegiste en la barrita y lo único que cambia es a qué proyecto pertenece cada junta.
 
 Se conecta una vez y sirve en todos tus proyectos. En Claude Code, desde PowerShell y con la ruta donde tengas Emily:
 
@@ -49,9 +49,18 @@ En la app de Claude, ve a Configuración > Desarrollador > Editar configuración
 
 Presiona el botón rojo de Emily, abre el agente en el proyecto de esa junta y pídele: *"Conéctate a Emily, acompaña esta junta y avísame solo si hay algo que deba tener en cuenta"*.
 
+En Emily no eliges proyecto: la junta queda ligada a aquel desde el que se conecta el agente, y al terminar se guarda en una subcarpeta con ese nombre. Si nadie se conecta, se queda sin proyecto y la puedes asignar después: *"asigna la junta de hoy a Fulano"*.
+
+| Herramienta | Qué hace |
+| --- | --- |
+| `conectar` | Dice qué junta está en curso, en qué archivo y de qué proyecto. Si no tiene, la liga; si es de otro, avisa. |
+| `leer` | Da lo nuevo de la junta, y espera un poco si todavía no hay nada. |
+| `buscar`, `listar` | Solo en las juntas de ese proyecto. `listar` también muestra las que no tienen. |
+| `asignar` | Cambia una junta de proyecto. |
+
 - **Lo que lee el agente sí sale de tu compu**, hacia su proveedor. Sin agente conectado, todo se queda aquí.
 - El servidor solo contesta cuando le preguntan: el agente tiene que seguir consultando, y cada consulta gasta de tu plan.
-- El agente puede leer todas las juntas guardadas, no solo la actual.
+- **La separación por proyecto evita revolver clientes, pero no es un candado.** El agente dice en qué proyecto está, y Emily le cree. Si tiene permiso para leer tus archivos, también puede abrir las transcripciones por su cuenta.
 
 ## Antes de grabar
 
