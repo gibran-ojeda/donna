@@ -1,46 +1,161 @@
-//! Etapa 1: graba el audio de la compu a un WAV para comprobar la captura.
-//! Uso: emily [segundos] [archivo.wav]
+//! Emily: escucha la compu y el micrófono, transcribe y guarda en tiempo real.
 
 mod audio;
+mod transcribir;
 
-use audio::{HZ, Res};
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-fn main() -> Res<()> {
-    let mut args = std::env::args().skip(1);
-    let segundos: u64 = args.next().map_or(Ok(10), |s| s.parse())?;
-    let ruta = args.next().unwrap_or_else(|| "grabaciones/prueba.wav".into());
-    if let Some(carpeta) = std::path::Path::new(&ruta).parent() {
-        std::fs::create_dir_all(carpeta)?;
+use audio::{Fuente, HZ, Res};
+use transcribir::Transcriptor;
+
+const AYUDA: &str = "\
+Uso: emily [opciones]        Transcribe hasta que presiones Enter
+     emily microfono         Muestra qué apps tienen abierto el micrófono
+
+  --salida ARCHIVO   Transcripción nueva (por defecto, transcripciones/<hora>.txt)
+  --idioma es|en     Idioma de la reunión (por defecto, es)
+  --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
+  --segundos N       Termina solo después de N segundos
+  --wav PREFIJO      Guarda también el audio: PREFIJO-compu.wav y PREFIJO-microfono.wav";
+
+struct Opciones {
+    salida: PathBuf,
+    idioma: String,
+    modelos: PathBuf,
+    segundos: Option<u64>,
+    wav: Option<String>,
+}
+
+fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<Opciones> {
+    let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    let mut o = Opciones {
+        salida: format!("transcripciones/{ahora}.txt").into(),
+        idioma: "es".into(),
+        modelos: "../tinyasr/models".into(),
+        segundos: None,
+        wav: None,
+    };
+    while let Some(opcion) = args.next() {
+        let mut valor = || args.next().ok_or(format!("falta el valor de {opcion}"));
+        match opcion.as_str() {
+            "--salida" => o.salida = valor()?.into(),
+            "--idioma" => o.idioma = valor()?,
+            "--modelos" => o.modelos = valor()?.into(),
+            "--segundos" => o.segundos = Some(valor()?.parse()?),
+            "--wav" => o.wav = Some(valor()?),
+            _ => return Err(format!("no conozco la opción {opcion}\n\n{AYUDA}").into()),
+        }
     }
+    Ok(o)
+}
 
+type Wav = hound::WavWriter<std::io::BufWriter<File>>;
+
+fn crear_wav(ruta: String) -> Res<Wav> {
     let formato = hound::WavSpec {
         channels: 1,
         sample_rate: HZ,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut wav = hound::WavWriter::create(&ruta, formato)?;
-    let total = segundos * HZ as u64;
-    let (mut escritas, mut pico, mut guardadas) = (0u64, 0f32, 0u64);
+    Ok(Wav::create(ruta, formato)?)
+}
 
-    audio::capturar(|bloque| {
-        for &m in bloque {
-            wav.write_sample(m)?;
-            pico = pico.max(m.abs());
-        }
-        escritas += bloque.len() as u64;
-        // Guarda cada segundo: si algo falla, lo grabado ya está en disco.
-        if escritas - guardadas >= HZ as u64 {
-            wav.flush()?;
-            guardadas = escritas;
-        }
-        Ok(escritas < total)
-    })?;
-
-    wav.finalize()?;
-    println!("{ruta}: {:.1} s, pico {pico:.3}", escritas as f64 / HZ as f64);
-    if pico == 0.0 {
-        println!("Solo hubo silencio: ¿estaba sonando algo?");
+fn mostrar_microfonos() -> Res<()> {
+    let _com = windows_core::init_mta()?;
+    let usos = audio::apps_con_microfono(&wasapi::DeviceEnumerator::new()?)?;
+    if usos.is_empty() {
+        println!("Ninguna app tiene abierto el micrófono.");
+    }
+    for u in usos {
+        println!("{} usa {}", u.app, u.dispositivo.get_friendlyname()?);
     }
     Ok(())
+}
+
+fn transcribir_en_vivo(o: Opciones) -> Res<()> {
+    let modelos = transcribir::cargar_modelos(&o.modelos)?;
+    if let Some(carpeta) = o.salida.parent() {
+        std::fs::create_dir_all(carpeta)?;
+    }
+    let mut archivo = OpenOptions::new().create_new(true).write(true).open(&o.salida)?;
+
+    let mut pistas = Vec::new();
+    for (fuente, quien, nombre) in [(Fuente::Compu, "Reunión", "compu"), (Fuente::Microfono, "Yo", "microfono")] {
+        let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
+        pistas.push((fuente, Transcriptor::nuevo(&modelos, &o.idioma, quien)?, wav));
+    }
+
+    let seguir = Arc::new(AtomicBool::new(true));
+    let (tx, rx) = mpsc::channel();
+    let inicio = Instant::now();
+    for (fuente, ..) in &pistas {
+        let (fuente, tx, seguir) = (*fuente, tx.clone(), seguir.clone());
+        thread::spawn(move || {
+            let r = audio::capturar(fuente, inicio, |bloque| {
+                seguir.load(Relaxed) && (bloque.is_empty() || tx.send((fuente, bloque)).is_ok())
+            });
+            if let Err(e) = r {
+                eprintln!("{fuente:?}: {e}");
+            }
+        });
+    }
+    drop(tx); // al terminar las capturas se cierra el canal
+
+    let segundos = o.segundos;
+    thread::spawn(move || {
+        match segundos {
+            Some(s) => thread::sleep(Duration::from_secs(s)),
+            None => drop(std::io::stdin().read_line(&mut String::new())),
+        }
+        seguir.store(false, Relaxed);
+    });
+    match segundos {
+        Some(s) => eprintln!("Transcribiendo {s} segundos."),
+        None => eprintln!("Transcribiendo. Presiona Enter para terminar."),
+    }
+
+    let mut guardar = |lineas: Vec<String>| -> Res<()> {
+        for linea in lineas {
+            println!("{linea}");
+            writeln!(archivo, "{linea}")?;
+        }
+        Ok(archivo.flush()?)
+    };
+    for (fuente, bloque) in rx {
+        let (_, transcriptor, wav) = pistas.iter_mut().find(|p| p.0 == fuente).expect("hay una pista por fuente");
+        if let Some(wav) = wav {
+            for &m in &bloque {
+                wav.write_sample(m)?;
+            }
+        }
+        guardar(transcriptor.escuchar(&bloque))?;
+    }
+    for (_, transcriptor, wav) in pistas {
+        guardar(transcriptor.terminar())?;
+        if let Some(wav) = wav {
+            wav.finalize()?;
+        }
+    }
+    eprintln!("Guardado en {}", o.salida.display());
+    Ok(())
+}
+
+fn main() -> Res<()> {
+    let mut args = std::env::args().skip(1).peekable();
+    match args.peek().map(String::as_str) {
+        Some("microfono") => mostrar_microfonos(),
+        Some("--ayuda" | "--help" | "-h") => {
+            println!("{AYUDA}");
+            Ok(())
+        }
+        _ => transcribir_en_vivo(leer_opciones(args)?),
+    }
 }

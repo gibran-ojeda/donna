@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+flate2 = "1.2"
 hound = "3.5"
+tinyasr = { path = "../tinyasr" }
 wasapi = "0.29"
 windows-core = "0.101" # misma versión que usa wasapi
 

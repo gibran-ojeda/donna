@@ -1,11 +1,12 @@
-//! Captura del audio que suena en la compu (loopback de WASAPI), en mono a 16 kHz.
+//! Captura con WASAPI, en mono a 16 kHz: lo que suena en la compu (loopback) y el
+//! micrófono, este último solo mientras otra app lo tiene abierto.
 
 use std::collections::VecDeque;
 use std::error::Error;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+use wasapi::{Device, DeviceEnumerator, Direction, SampleType, SessionState, StreamMode, WaveFormat};
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -14,11 +15,193 @@ pub const HZ: u32 = 16_000;
 
 const BUFFER_HNS: i64 = 2_000_000; // 200 ms en unidades de 100 ns
 const ESPERA: Duration = Duration::from_millis(10);
-const REVISAR_SALIDA: Duration = Duration::from_secs(1);
-/// Retraso a partir del cual se considera que no está sonando nada.
+/// Cada cuánto se revisa si cambió el dispositivo o si alguien abrió o cerró el micrófono.
+const REVISION: Duration = Duration::from_millis(500);
+/// Retraso a partir del cual se considera que no está llegando audio.
 const HUECO: u64 = HZ as u64 / 5;
 /// Margen que se deja sin rellenar, por si hay audio en camino.
 const MARGEN: u64 = HZ as u64 / 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fuente {
+    Compu,
+    Microfono,
+}
+
+/// Una app que está usando un micrófono ahora mismo.
+pub struct UsoMicrofono {
+    pub app: String,
+    pub dispositivo: Device,
+}
+
+/// Apps, distintas de Emily, con el micrófono abierto. Requiere COM iniciado.
+pub fn apps_con_microfono(dispositivos: &DeviceEnumerator) -> Res<Vec<UsoMicrofono>> {
+    let mut usos = Vec::new();
+    let entradas = dispositivos.get_device_collection(Direction::Capture)?;
+    for i in 0..entradas.get_nbr_devices()? {
+        let dispositivo = entradas.get_device_at_index(i)?;
+        let sesiones = dispositivo.get_iaudiosessionmanager()?.get_audiosessionenumerator()?;
+        for sesion in &sesiones {
+            let sesion = sesion?;
+            // Una sesión que se cierra a media consulta da error: cuenta como cerrada.
+            let (Ok(SessionState::Active), Ok(pid)) = (sesion.get_state(), sesion.get_process_id()) else {
+                continue;
+            };
+            if pid != 0 && pid != std::process::id() {
+                usos.push(UsoMicrofono {
+                    app: nombre_proceso(pid),
+                    dispositivo: entradas.get_device_at_index(i)?,
+                });
+            }
+        }
+    }
+    Ok(usos)
+}
+
+fn nombre_proceso(pid: u32) -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(acceso: u32, heredar: i32, pid: u32) -> isize;
+        fn QueryFullProcessImageNameW(proceso: isize, opciones: u32, texto: *mut u16, largo: *mut u32) -> i32;
+        fn CloseHandle(objeto: isize) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    let mut texto = [0u16; 1024];
+    let mut largo = texto.len() as u32;
+    // SAFETY: `largo` es el tamaño real de `texto`, y el proceso se cierra solo si se abrió.
+    let ok = unsafe {
+        let proceso = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        proceso != 0 && {
+            let r = QueryFullProcessImageNameW(proceso, 0, texto.as_mut_ptr(), &mut largo);
+            CloseHandle(proceso);
+            r != 0
+        }
+    };
+    if !ok {
+        return format!("proceso {pid}");
+    }
+    let ruta = String::from_utf16_lossy(&texto[..largo as usize]);
+    ruta.rsplit('\\').next().unwrap_or(&ruta).to_string()
+}
+
+/// El dispositivo que toca capturar ahora y su descripción; `None` si no hay que captar nada.
+fn elegir(fuente: Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, String)>> {
+    match fuente {
+        Fuente::Compu => {
+            let d = dispositivos.get_default_device(Direction::Render)?;
+            let nombre = d.get_friendlyname()?;
+            Ok(Some((d, nombre)))
+        }
+        Fuente::Microfono => match apps_con_microfono(dispositivos)?.into_iter().next() {
+            Some(uso) => {
+                let nombre = format!("{} (lo abrió {})", uso.dispositivo.get_friendlyname()?, uso.app);
+                Ok(Some((uso.dispositivo, nombre)))
+            }
+            None => Ok(None),
+        },
+    }
+}
+
+/// Entrega el audio a `recibir` hasta que devuelva `false`. El audio va siempre al paso
+/// del reloj desde `inicio`: si no hay nada que captar, llega silencio.
+pub fn capturar(fuente: Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
+    let _com = windows_core::init_mta()?;
+    let dispositivos = DeviceEnumerator::new()?;
+    let mut entrega = Entrega { inicio, entregadas: 0, recibir: &mut recibir };
+    let mut ultimo_aviso = String::new();
+    let mut avisar = |texto: String| {
+        if texto != ultimo_aviso {
+            eprintln!("{fuente:?}: {texto}");
+            ultimo_aviso = texto;
+        }
+    };
+
+    loop {
+        let resultado = match elegir(fuente, &dispositivos) {
+            Ok(Some((dispositivo, nombre))) => {
+                avisar(format!("escuchando {nombre}"));
+                capturar_dispositivo(fuente, &dispositivos, &dispositivo, &mut entrega)
+            }
+            Ok(None) => {
+                avisar("en espera, ninguna app lo está usando".into());
+                sleep(REVISION);
+                Ok(entrega.enviar(Vec::new()))
+            }
+            Err(e) => Err(e),
+        };
+        match resultado {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            // Por ejemplo, se desconectó el dispositivo: se vuelve a intentar.
+            Err(e) => {
+                avisar(format!("error, reintentando: {e}"));
+                sleep(REVISION);
+                if !entrega.enviar(Vec::new()) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+/// Captura hasta que cambie el dispositivo que toca (`true`) o haya que terminar (`false`).
+fn capturar_dispositivo(
+    fuente: Fuente,
+    dispositivos: &DeviceEnumerator,
+    dispositivo: &Device,
+    entrega: &mut Entrega,
+) -> Res<bool> {
+    let id = dispositivo.get_id()?;
+    let mut cliente = dispositivo.get_iaudioclient()?;
+    let formato = WaveFormat::new(32, 32, SampleType::Float, HZ as usize, 1, None);
+    let modo = StreamMode::PollingShared {
+        autoconvert: true,
+        buffer_duration_hns: BUFFER_HNS,
+    };
+    // Con un dispositivo de salida, pedir captura activa el loopback.
+    cliente.initialize_client(&formato, Direction::Capture, modo, None)?;
+    let captura = cliente.get_audiocaptureclient()?;
+    cliente.start_stream()?;
+
+    let mut bytes = VecDeque::new();
+    let mut revision = Instant::now();
+    loop {
+        while captura.get_next_packet_size()?.unwrap_or(0) > 0 {
+            captura.read_from_device_to_deque(&mut bytes)?;
+        }
+        if !entrega.enviar(sacar_muestras(&mut bytes)) {
+            return Ok(false);
+        }
+        if revision.elapsed() >= REVISION {
+            revision = Instant::now();
+            match elegir(fuente, dispositivos)? {
+                Some((actual, _)) if actual.get_id()? == id => {}
+                _ => return Ok(true),
+            }
+        }
+        sleep(ESPERA);
+    }
+}
+
+struct Entrega<'a> {
+    inicio: Instant,
+    entregadas: u64,
+    recibir: &'a mut dyn FnMut(Vec<f32>) -> bool,
+}
+
+impl Entrega<'_> {
+    /// Un bloque vacío significa que no llegó audio: se rellena con silencio si hace falta.
+    fn enviar(&mut self, mut bloque: Vec<f32>) -> bool {
+        // El hueco va antes del audio que llega, para no recorrer los tiempos.
+        let falta = silencio_faltante(self.inicio.elapsed(), self.entregadas + bloque.len() as u64);
+        if falta > 0 {
+            bloque.splice(0..0, std::iter::repeat_n(0.0, falta));
+        }
+        self.entregadas += bloque.len() as u64;
+        // También se llama con bloques vacíos: así quien recibe puede pedir que termine.
+        (self.recibir)(bloque)
+    }
+}
 
 /// Windows no entrega muestras cuando nada suena. Devuelve cuántas muestras de silencio
 /// faltan para que el audio siga el paso del reloj.
@@ -40,59 +223,6 @@ fn sacar_muestras(bytes: &mut VecDeque<u8>) -> Vec<f32> {
         .collect()
 }
 
-/// Entrega el audio a `recibir` hasta que devuelva `false`. Si cambia la salida
-/// predeterminada (por ejemplo, al conectar audífonos), sigue con la nueva.
-pub fn capturar(mut recibir: impl FnMut(&[f32]) -> Res<bool>) -> Res<()> {
-    let _com = windows_core::init_mta()?;
-    let dispositivos = DeviceEnumerator::new()?;
-    let inicio = Instant::now();
-    let mut entregadas = 0u64;
-
-    loop {
-        let salida = dispositivos.get_default_device(Direction::Render)?;
-        let id = salida.get_id()?;
-        eprintln!("Escuchando: {}", salida.get_friendlyname()?);
-
-        let mut cliente = salida.get_iaudioclient()?;
-        let formato = WaveFormat::new(32, 32, SampleType::Float, HZ as usize, 1, None);
-        let modo = StreamMode::PollingShared {
-            autoconvert: true,
-            buffer_duration_hns: BUFFER_HNS,
-        };
-        // Capturar desde un dispositivo de salida es lo que activa el loopback.
-        cliente.initialize_client(&formato, Direction::Capture, modo, None)?;
-        let captura = cliente.get_audiocaptureclient()?;
-        cliente.start_stream()?;
-
-        let mut bytes = VecDeque::new();
-        let mut revision = Instant::now();
-        loop {
-            while captura.get_next_packet_size()?.unwrap_or(0) > 0 {
-                captura.read_from_device_to_deque(&mut bytes)?;
-            }
-            let mut bloque = sacar_muestras(&mut bytes);
-            if bloque.is_empty() {
-                bloque.resize(silencio_faltante(inicio.elapsed(), entregadas), 0.0);
-            }
-            if !bloque.is_empty() {
-                entregadas += bloque.len() as u64;
-                if !recibir(&bloque)? {
-                    cliente.stop_stream()?;
-                    return Ok(());
-                }
-            }
-            if revision.elapsed() >= REVISAR_SALIDA {
-                revision = Instant::now();
-                if dispositivos.get_default_device(Direction::Render)?.get_id()? != id {
-                    cliente.stop_stream()?;
-                    break;
-                }
-            }
-            sleep(ESPERA);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +237,19 @@ mod tests {
     #[test]
     fn rellena_el_hueco_menos_el_margen() {
         assert_eq!(silencio_faltante(Duration::from_secs(2), 16_000), 14_400);
+    }
+
+    #[test]
+    fn el_silencio_va_antes_del_audio() {
+        let mut recibido = Vec::new();
+        let mut recibir = |b: Vec<f32>| {
+            recibido = b;
+            true
+        };
+        let inicio = Instant::now() - Duration::from_secs(1);
+        Entrega { inicio, entregadas: 0, recibir: &mut recibir }.enviar(vec![0.5; 10]);
+        assert!(recibido.len() > 14_000 && recibido[0] == 0.0);
+        assert_eq!(recibido[recibido.len() - 10..], [0.5; 10]);
     }
 
     #[test]
