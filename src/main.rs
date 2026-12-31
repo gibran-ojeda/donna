@@ -21,6 +21,8 @@ Uso: emily [opciones]        Transcribe hasta que presiones Enter
 
   --salida ARCHIVO   Transcripción nueva (por defecto, transcripciones/<hora>.txt)
   --idioma es|en     Idioma de la reunión (por defecto, es)
+  --nombres A,B      Nombres, apodos o términos que debe reconocer mejor
+  --apps A,B         Apps que activan el micrófono (por defecto, Teams y Chrome)
   --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
   --segundos N       Termina solo después de N segundos
   --wav PREFIJO      Guarda también el audio: PREFIJO-compu.wav y PREFIJO-microfono.wav";
@@ -28,9 +30,15 @@ Uso: emily [opciones]        Transcribe hasta que presiones Enter
 struct Opciones {
     salida: PathBuf,
     idioma: String,
+    nombres: Vec<String>,
+    apps: Vec<String>,
     modelos: PathBuf,
     segundos: Option<u64>,
     wav: Option<String>,
+}
+
+fn lista(texto: &str) -> Vec<String> {
+    texto.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
 }
 
 fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<Opciones> {
@@ -38,6 +46,8 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<Opciones> {
     let mut o = Opciones {
         salida: format!("transcripciones/{ahora}.txt").into(),
         idioma: "es".into(),
+        nombres: Vec::new(),
+        apps: audio::APPS_DE_REUNION.iter().map(|a| a.to_string()).collect(),
         modelos: "../tinyasr/models".into(),
         segundos: None,
         wav: None,
@@ -47,6 +57,8 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<Opciones> {
         match opcion.as_str() {
             "--salida" => o.salida = valor()?.into(),
             "--idioma" => o.idioma = valor()?,
+            "--nombres" => o.nombres = lista(&valor()?),
+            "--apps" => o.apps = lista(&valor()?),
             "--modelos" => o.modelos = valor()?.into(),
             "--segundos" => o.segundos = Some(valor()?.parse()?),
             "--wav" => o.wav = Some(valor()?),
@@ -88,19 +100,19 @@ fn transcribir_en_vivo(o: Opciones) -> Res<()> {
     let mut archivo = OpenOptions::new().create_new(true).write(true).open(&o.salida)?;
 
     let mut pistas = Vec::new();
-    for (fuente, quien, nombre) in [(Fuente::Compu, "Reunión", "compu"), (Fuente::Microfono, "Yo", "microfono")] {
+    for (fuente, quien, nombre) in [(Fuente::Compu, "Reunión", "compu"), (Fuente::Microfono { apps: o.apps }, "Yo", "microfono")] {
         let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
-        pistas.push((fuente, Transcriptor::nuevo(&modelos, &o.idioma, quien)?, wav));
+        pistas.push((fuente, Transcriptor::nuevo(&modelos, &o.idioma, quien, &o.nombres)?, wav));
     }
 
     let seguir = Arc::new(AtomicBool::new(true));
     let (tx, rx) = mpsc::channel();
     let inicio = Instant::now();
-    for (fuente, ..) in &pistas {
-        let (fuente, tx, seguir) = (*fuente, tx.clone(), seguir.clone());
+    for (n, (fuente, ..)) in pistas.iter().enumerate() {
+        let (fuente, tx, seguir) = (fuente.clone(), tx.clone(), seguir.clone());
         thread::spawn(move || {
-            let r = audio::capturar(fuente, inicio, |bloque| {
-                seguir.load(Relaxed) && (bloque.is_empty() || tx.send((fuente, bloque)).is_ok())
+            let r = audio::capturar(&fuente, inicio, |bloque| {
+                seguir.load(Relaxed) && (bloque.is_empty() || tx.send((n, bloque)).is_ok())
             });
             if let Err(e) = r {
                 eprintln!("{fuente:?}: {e}");
@@ -129,8 +141,8 @@ fn transcribir_en_vivo(o: Opciones) -> Res<()> {
         }
         Ok(archivo.flush()?)
     };
-    for (fuente, bloque) in rx {
-        let (_, transcriptor, wav) = pistas.iter_mut().find(|p| p.0 == fuente).expect("hay una pista por fuente");
+    for (n, bloque) in rx {
+        let (_, transcriptor, wav) = &mut pistas[n];
         if let Some(wav) = wav {
             for &m in &bloque {
                 wav.write_sample(m)?;

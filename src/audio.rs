@@ -6,7 +6,10 @@ use std::error::Error;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use wasapi::{Device, DeviceEnumerator, Direction, SampleType, SessionState, StreamMode, WaveFormat};
+use wasapi::{
+    AudioClientProperties, Device, DeviceEnumerator, Direction, SampleType, SessionState, StreamCategory, StreamMode,
+    WaveFormat,
+};
 
 pub type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -22,10 +25,14 @@ const HUECO: u64 = HZ as u64 / 5;
 /// Margen que se deja sin rellenar, por si hay audio en camino.
 const MARGEN: u64 = HZ as u64 / 10;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Apps de reuniones que activan el micrófono. Meet corre dentro de Chrome.
+pub const APPS_DE_REUNION: &[&str] = &["ms-teams.exe", "teams.exe", "chrome.exe"];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fuente {
     Compu,
-    Microfono,
+    /// Solo mientras una de estas apps tenga abierto un micrófono.
+    Microfono { apps: Vec<String> },
 }
 
 /// Una app que está usando un micrófono ahora mismo.
@@ -85,14 +92,17 @@ fn nombre_proceso(pid: u32) -> String {
 }
 
 /// El dispositivo que toca capturar ahora y su descripción; `None` si no hay que captar nada.
-fn elegir(fuente: Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, String)>> {
+fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device, String)>> {
     match fuente {
         Fuente::Compu => {
             let d = dispositivos.get_default_device(Direction::Render)?;
             let nombre = d.get_friendlyname()?;
             Ok(Some((d, nombre)))
         }
-        Fuente::Microfono => match apps_con_microfono(dispositivos)?.into_iter().next() {
+        Fuente::Microfono { apps } => match apps_con_microfono(dispositivos)?
+            .into_iter()
+            .find(|uso| apps.iter().any(|a| a.eq_ignore_ascii_case(&uso.app)))
+        {
             Some(uso) => {
                 let nombre = format!("{} (lo abrió {})", uso.dispositivo.get_friendlyname()?, uso.app);
                 Ok(Some((uso.dispositivo, nombre)))
@@ -104,14 +114,18 @@ fn elegir(fuente: Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Device
 
 /// Entrega el audio a `recibir` hasta que devuelva `false`. El audio va siempre al paso
 /// del reloj desde `inicio`: si no hay nada que captar, llega silencio.
-pub fn capturar(fuente: Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
+pub fn capturar(fuente: &Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
     let _com = windows_core::init_mta()?;
     let dispositivos = DeviceEnumerator::new()?;
     let mut entrega = Entrega { inicio, entregadas: 0, recibir: &mut recibir };
+    let etiqueta = match fuente {
+        Fuente::Compu => "Compu",
+        Fuente::Microfono { .. } => "Micrófono",
+    };
     let mut ultimo_aviso = String::new();
     let mut avisar = |texto: String| {
         if texto != ultimo_aviso {
-            eprintln!("{fuente:?}: {texto}");
+            eprintln!("{etiqueta}: {texto}");
             ultimo_aviso = texto;
         }
     };
@@ -123,7 +137,7 @@ pub fn capturar(fuente: Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32
                 capturar_dispositivo(fuente, &dispositivos, &dispositivo, &mut entrega)
             }
             Ok(None) => {
-                avisar("en espera, ninguna app lo está usando".into());
+                avisar("en espera, ninguna app de reuniones lo está usando".into());
                 sleep(REVISION);
                 Ok(entrega.enviar(Vec::new()))
             }
@@ -146,13 +160,17 @@ pub fn capturar(fuente: Fuente, inicio: Instant, mut recibir: impl FnMut(Vec<f32
 
 /// Captura hasta que cambie el dispositivo que toca (`true`) o haya que terminar (`false`).
 fn capturar_dispositivo(
-    fuente: Fuente,
+    fuente: &Fuente,
     dispositivos: &DeviceEnumerator,
     dispositivo: &Device,
     entrega: &mut Entrega,
 ) -> Res<bool> {
     let id = dispositivo.get_id()?;
     let mut cliente = dispositivo.get_iaudioclient()?;
+    if matches!(fuente, Fuente::Microfono { .. }) {
+        // Pide a Windows el procesamiento de llamadas, que incluye quitar el eco si el equipo lo soporta.
+        cliente.set_properties(AudioClientProperties::new().set_category(StreamCategory::Communications))?;
+    }
     let formato = WaveFormat::new(32, 32, SampleType::Float, HZ as usize, 1, None);
     let modo = StreamMode::PollingShared {
         autoconvert: true,
@@ -160,6 +178,9 @@ fn capturar_dispositivo(
     };
     // Con un dispositivo de salida, pedir captura activa el loopback.
     cliente.initialize_client(&formato, Direction::Capture, modo, None)?;
+    if matches!(fuente, Fuente::Microfono { .. }) && !cliente.is_aec_supported().unwrap_or(false) {
+        eprintln!("Micrófono: Windows no ofrece cancelación de eco aquí; con bocinas se puede colar la reunión.");
+    }
     let captura = cliente.get_audiocaptureclient()?;
     cliente.start_stream()?;
 
