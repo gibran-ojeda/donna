@@ -199,17 +199,18 @@ impl Barra {
 
         self.medidor(ui, "Compu", Pista::Compu, pos2(barra.left() + 168.0, y));
         self.medidor(ui, "Micrófono", Pista::Microfono, pos2(barra.left() + 268.0, y));
+        self.boton_idioma(ui, pos2(barra.right() - 118.0, y));
+        boton_carpeta(ui, pos2(barra.right() - 86.0, y));
+        self.boton_texto(ui, pos2(barra.right() - 54.0, y));
+        boton_cerrar(ui, pos2(barra.right() - 22.0, y));
+    }
 
-        let derecha = barra.right();
-        let r = boton(ui, "idioma", pos2(derecha - 118.0, y), 30.0, "Idioma: AUTO lo reconoce en cada frase");
+    fn boton_idioma(&mut self, ui: &mut Ui, centro: Pos2) {
+        let r = boton(ui, "idioma", centro, 30.0, "Idioma: AUTO lo reconoce en cada frase");
         let libre = matches!(self.fase, Fase::Lista);
-        ui.painter().text(
-            r.rect.center(),
-            Align2::CENTER_CENTER,
-            self.idioma.to_uppercase(),
-            FontId::proportional(12.0),
-            if libre { TEXTO } else { TENUE },
-        );
+        let color = if libre { TEXTO } else { TENUE };
+        let letra = FontId::proportional(12.0);
+        ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, self.idioma.to_uppercase(), letra, color);
         if r.clicked() && libre {
             self.idioma = match self.idioma {
                 "auto" => "es",
@@ -217,32 +218,17 @@ impl Barra {
                 _ => "auto",
             };
         }
+    }
 
-        let r = boton(ui, "carpeta", pos2(derecha - 86.0, y), 30.0, "Abrir transcripciones");
-        icono_carpeta(ui, r.rect.center());
-        if r.clicked() {
-            let carpeta = motor::carpeta().join("transcripciones");
-            let _ = std::fs::create_dir_all(&carpeta);
-            let _ = std::process::Command::new("explorer").arg(carpeta).spawn();
-        }
-
-        let r =
-            boton(ui, "texto", pos2(derecha - 54.0, y), 30.0, if self.abierta { "Ocultar texto" } else { "Ver texto" });
-        let (c, d) = (r.rect.center(), if self.abierta { -2.5 } else { 2.5 });
+    fn boton_texto(&mut self, ui: &mut Ui, centro: Pos2) {
+        let (ayuda, d) = if self.abierta { ("Ocultar texto", -2.5) } else { ("Ver texto", 2.5) };
+        let r = boton(ui, "texto", centro, 30.0, ayuda);
+        let c = r.rect.center();
         ui.painter().line(vec![c + vec2(-5.0, -d), c + vec2(0.0, d), c + vec2(5.0, -d)], Stroke::new(1.6, TEXTO));
         if r.clicked() {
             self.abierta = !self.abierta;
             let alto = if self.abierta { ALTO_ABIERTA } else { ALTO };
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(ANCHO, alto)));
-        }
-
-        let r = boton(ui, "cerrar", pos2(derecha - 22.0, y), 30.0, "Cerrar");
-        let c = r.rect.center();
-        for s in [-1.0, 1.0] {
-            ui.painter().line_segment([c + vec2(-4.5, -4.5 * s), c + vec2(4.5, 4.5 * s)], Stroke::new(1.6, TEXTO));
-        }
-        if r.clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(ANCHO, alto)));
         }
     }
 
@@ -330,6 +316,27 @@ fn boton(ui: &mut Ui, id: &str, centro: Pos2, lado: f32, ayuda: &str) -> Respons
         ui.painter().rect_filled(zona, 8.0, REALCE);
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn boton_carpeta(ui: &mut Ui, centro: Pos2) {
+    let r = boton(ui, "carpeta", centro, 30.0, "Abrir transcripciones");
+    icono_carpeta(ui, r.rect.center());
+    if r.clicked() {
+        let carpeta = motor::carpeta().join("transcripciones");
+        let _ = std::fs::create_dir_all(&carpeta);
+        let _ = std::process::Command::new("C:/Windows/explorer.exe").arg(carpeta).spawn();
+    }
+}
+
+fn boton_cerrar(ui: &mut Ui, centro: Pos2) {
+    let r = boton(ui, "cerrar", centro, 30.0, "Cerrar");
+    let c = r.rect.center();
+    for s in [-1.0, 1.0] {
+        ui.painter().line_segment([c + vec2(-4.5, -4.5 * s), c + vec2(4.5, 4.5 * s)], Stroke::new(1.6, TEXTO));
+    }
+    if r.clicked() {
+        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+    }
 }
 
 fn icono_carpeta(ui: &Ui, c: Pos2) {

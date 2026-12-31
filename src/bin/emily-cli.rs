@@ -3,7 +3,8 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use emily::audio::{self, Estado, Res};
+use emily::Res;
+use emily::audio::{self, Estado};
 use emily::motor::{Aviso, Motor, Opciones};
 
 const AYUDA: &str = "\

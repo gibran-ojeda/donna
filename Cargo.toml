@@ -22,10 +22,12 @@ path = "src/bin/emily-cli.rs"
 test = false
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
 flate2 = "1.2"
 hound = "3.5"
 tinyasr = { path = "../tinyasr" }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow"] }
 wasapi = "0.29"
 windows-core = "0.101" # misma versión que usa wasapi
 
@@ -47,4 +49,5 @@ todo = "warn"
 dbg_macro = "warn"
 undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "warn"
+cognitive_complexity = "warn" # máximo 15, en clippy.toml
 missing_errors_doc = "allow" # los errores se explican en su mensaje, para quien usa Emily

@@ -9,9 +9,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
-use crate::audio::{self, Estado, Fuente, HZ, Res};
+use crate::audio::{self, Estado, Fuente};
 use crate::transcribir::{self, Transcriptor};
-use crate::windows;
+use crate::{HZ, Res, windows};
 
 pub struct Opciones {
     pub salida: PathBuf,

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use tinyasr::{Event, Files, Models, Options, Session, Word, lid};
 
-use crate::audio::{HZ, Res};
+use crate::{HZ, Res};
 
 /// Muestras en un segundo de audio.
 const SEGUNDO: usize = HZ as usize;
@@ -262,27 +262,28 @@ mod tests {
         assert_eq!(f.cerrar(), None);
     }
 
-    /// Para medir la calidad: `EMILY_WAV=voz.wav` (mono, 16 kHz) y `pruebas.exe --ignored --nocapture`.
+    /// Usa los modelos y las voces que genera `revisar.sh`.
     #[test]
-    #[ignore = "necesita los modelos y un WAV"]
-    fn transcribe_un_wav() {
-        let mut wav = hound::WavReader::open(std::env::var("EMILY_WAV").unwrap()).unwrap();
-        assert_eq!((wav.spec().channels, wav.spec().sample_rate), (1, HZ));
-        let audio: Vec<f32> = match wav.spec().sample_format {
-            hound::SampleFormat::Float => wav.samples::<f32>().map(Result::unwrap).collect(),
-            hound::SampleFormat::Int => wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect(),
-        };
+    #[ignore = "necesita los modelos y las voces de revisar.sh"]
+    fn sigue_el_cambio_de_idioma() {
+        let mut wav = hound::WavReader::open("dist/voces/bilingue.wav").unwrap();
+        let audio: Vec<f32> = wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect();
         let modelos = cargar_modelos(Path::new("../tinyasr/models")).unwrap();
-        for idioma in ["es", "auto"] {
-            let reloj = Instant::now();
-            let mut t = Transcriptor::nuevo(&modelos, idioma, "Voz", &[]).unwrap();
-            let mut lineas = Vec::new();
-            for bloque in audio.chunks(160) {
-                lineas.extend(t.escuchar(bloque).unwrap());
-            }
-            lineas.extend(t.terminar());
-            println!("== {idioma}: {:.1} s de audio en {:.1?}", a_segundos(audio.len()), reloj.elapsed());
-            println!("{}", lineas.join("\n"));
+        let mut t = Transcriptor::nuevo(&modelos, "auto", "Voz", &[]).unwrap();
+        let mut lineas = Vec::new();
+        for bloque in audio.chunks(1600) {
+            lineas.extend(t.escuchar(bloque).unwrap());
+        }
+        lineas.extend(t.terminar());
+        let texto = lineas.join("\n");
+        println!("{texto}");
+        for frase in [
+            "Buenos días a todos",
+            "the budget for next quarter",
+            "la entrega queda para el viernes",
+            "send the report",
+        ] {
+            assert!(texto.contains(frase), "falta: {frase}");
         }
     }
 }
