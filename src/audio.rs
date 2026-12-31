@@ -11,6 +11,8 @@ use wasapi::{
     WaveFormat,
 };
 
+use crate::windows;
+
 pub type Res<T> = Result<T, Box<dyn Error>>;
 
 /// Lo que espera tinyasr: mono, f32 en [-1, 1], 16 kHz.
@@ -21,13 +23,13 @@ const ESPERA: Duration = Duration::from_millis(10);
 /// Cada cuánto se revisa si cambió el dispositivo o si alguien abrió o cerró el micrófono.
 const REVISION: Duration = Duration::from_millis(500);
 /// Retraso a partir del cual se considera que no está llegando audio.
-const HUECO: u64 = HZ as u64 / 5;
+const HUECO: u64 = 3_200; // 0.2 s
 /// Mientras sigue llegando audio se tolera más retraso: rellenar ahí cortaría las palabras.
-const HUECO_CON_AUDIO: u64 = HZ as u64;
+const HUECO_CON_AUDIO: u64 = 16_000; // 1 s
 /// Tiempo sin recibir audio para considerar que se detuvo.
 const PAUSA: Duration = Duration::from_millis(500);
 /// Margen que se deja sin rellenar, por si hay audio en camino.
-const MARGEN: u64 = HZ as u64 / 10;
+const MARGEN: u64 = 1_600; // 0.1 s
 
 /// Apps de reuniones que activan el micrófono. Meet corre dentro de Chrome.
 pub const APPS_DE_REUNION: &[&str] = &["ms-teams.exe", "teams.exe", "chrome.exe"];
@@ -36,13 +38,18 @@ pub const APPS_DE_REUNION: &[&str] = &["ms-teams.exe", "teams.exe", "chrome.exe"
 pub enum Fuente {
     Compu,
     /// Solo mientras una de estas apps tenga abierto un micrófono.
-    Microfono { apps: Vec<String> },
+    Microfono {
+        apps: Vec<String>,
+    },
 }
 
 /// Lo que está haciendo una captura.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Estado {
-    Escuchando { dispositivo: String, app: Option<String> },
+    Escuchando {
+        dispositivo: String,
+        app: Option<String>,
+    },
     /// Ninguna app de reuniones tiene abierto el micrófono.
     EnEspera,
     /// Sin cancelación de eco: con bocinas, la reunión se cuela por el micrófono.
@@ -71,39 +78,13 @@ pub fn apps_con_microfono(dispositivos: &DeviceEnumerator) -> Res<Vec<UsoMicrofo
             };
             if pid != 0 && pid != std::process::id() {
                 usos.push(UsoMicrofono {
-                    app: nombre_proceso(pid),
+                    app: windows::nombre_proceso(pid).unwrap_or_else(|| format!("proceso {pid}")),
                     dispositivo: entradas.get_device_at_index(i)?,
                 });
             }
         }
     }
     Ok(usos)
-}
-
-fn nombre_proceso(pid: u32) -> String {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn OpenProcess(acceso: u32, heredar: i32, pid: u32) -> isize;
-        fn QueryFullProcessImageNameW(proceso: isize, opciones: u32, texto: *mut u16, largo: *mut u32) -> i32;
-        fn CloseHandle(objeto: isize) -> i32;
-    }
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    let mut texto = [0u16; 1024];
-    let mut largo = texto.len() as u32;
-    // SAFETY: `largo` es el tamaño real de `texto`, y el proceso se cierra solo si se abrió.
-    let ok = unsafe {
-        let proceso = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        proceso != 0 && {
-            let r = QueryFullProcessImageNameW(proceso, 0, texto.as_mut_ptr(), &mut largo);
-            CloseHandle(proceso);
-            r != 0
-        }
-    };
-    if !ok {
-        return format!("proceso {pid}");
-    }
-    let ruta = String::from_utf16_lossy(&texto[..largo as usize]);
-    ruta.rsplit('\\').next().unwrap_or(&ruta).to_string()
 }
 
 /// El dispositivo que toca capturar ahora y, si es micrófono, la app que lo abrió; `None` si no hay que captar nada.
@@ -122,8 +103,13 @@ fn elegir(fuente: &Fuente, dispositivos: &DeviceEnumerator) -> Res<Option<(Devic
 
 /// Entrega el audio a `recibir` hasta que devuelva `false`. El audio va siempre al paso
 /// del reloj desde `inicio`: si no hay nada que captar, llega silencio.
-pub fn capturar(fuente: &Fuente, inicio: Instant, avisar: impl Fn(Estado), mut recibir: impl FnMut(Vec<f32>) -> bool) -> Res<()> {
-    let _com = windows_core::init_mta()?;
+pub fn capturar(
+    fuente: &Fuente,
+    inicio: Instant,
+    avisar: impl Fn(Estado),
+    mut recibir: impl FnMut(Vec<f32>) -> bool,
+) -> Res<()> {
+    windows_core::init_mta()?;
     let dispositivos = DeviceEnumerator::new()?;
     let mut entrega = Entrega { inicio, entregadas: 0, ultimo_audio: None, recibir: &mut recibir };
     let mut ultimo = None;
@@ -177,10 +163,7 @@ fn capturar_dispositivo(
         cliente.set_properties(AudioClientProperties::new().set_category(StreamCategory::Communications))?;
     }
     let formato = WaveFormat::new(32, 32, SampleType::Float, HZ as usize, 1, None);
-    let modo = StreamMode::PollingShared {
-        autoconvert: true,
-        buffer_duration_hns: BUFFER_HNS,
-    };
+    let modo = StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: BUFFER_HNS };
     // Con un dispositivo de salida, pedir captura activa el loopback.
     cliente.initialize_client(&formato, Direction::Capture, modo, None)?;
     if matches!(fuente, Fuente::Microfono { .. }) && !cliente.is_aec_supported().unwrap_or(false) {
@@ -238,21 +221,16 @@ impl Entrega<'_> {
 /// Windows no entrega muestras cuando nada suena. Devuelve cuántas muestras de silencio
 /// faltan para que el audio siga el paso del reloj.
 fn silencio_faltante(transcurrido: Duration, entregadas: u64, tolerancia: u64) -> usize {
-    let esperadas = transcurrido.as_millis() as u64 * HZ as u64 / 1000;
-    if esperadas > entregadas + tolerancia {
-        (esperadas - entregadas - MARGEN) as usize
-    } else {
-        0
-    }
+    let esperadas =
+        transcurrido.as_secs() * u64::from(HZ) + u64::from(transcurrido.subsec_millis()) * u64::from(HZ) / 1000;
+    if esperadas > entregadas + tolerancia { usize::try_from(esperadas - entregadas - MARGEN).unwrap_or(0) } else { 0 }
 }
 
 fn sacar_muestras(bytes: &mut VecDeque<u8>) -> Vec<f32> {
     let completos = bytes.len() / 4 * 4;
     let crudo: Vec<u8> = bytes.drain(..completos).collect();
-    crudo
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect()
+    let (muestras, _) = crudo.as_chunks::<4>();
+    muestras.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
 #[cfg(test)]
@@ -278,7 +256,7 @@ mod tests {
             recibido = b;
             true
         };
-        let inicio = Instant::now() - Duration::from_secs(1);
+        let inicio = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
         Entrega { inicio, entregadas: 0, ultimo_audio: None, recibir: &mut recibir }.enviar(vec![0.5; 10]);
         assert!(recibido.len() > 14_000 && recibido[0] == 0.0);
         assert_eq!(recibido[recibido.len() - 10..], [0.5; 10]);
@@ -291,7 +269,7 @@ mod tests {
             total += b.len();
             true
         };
-        let inicio = Instant::now() - Duration::from_millis(500);
+        let inicio = Instant::now().checked_sub(Duration::from_millis(500)).unwrap();
         let ultimo_audio = Some(Instant::now());
         let mut e = Entrega { inicio, entregadas: 0, ultimo_audio, recibir: &mut recibir };
         e.enviar(vec![0.5; 160]);

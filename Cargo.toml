@@ -2,6 +2,9 @@
 name = "emily"
 version = "0.1.0"
 edition = "2024"
+description = "Escucha tus reuniones, las transcribe en tu compu y guarda el texto en tiempo real."
+license = "Apache-2.0"
+publish = false
 
 [lib]
 name = "emily"
@@ -28,3 +31,20 @@ windows-core = "0.101" # misma versión que usa wasapi
 
 [profile.release]
 lto = "thin"
+
+# Las reglas están explicadas en CONTRIBUTING.md. `revisar.sh` trata cada aviso como error.
+[lints.rust]
+unsafe_code = "deny" # solo se permite en src/windows.rs
+unused = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow" # los errores se explican en su mensaje, para quien usa Emily

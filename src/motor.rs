@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use crate::audio::{self, Estado, Fuente, HZ, Res};
 use crate::transcribir::{self, Transcriptor};
+use crate::windows;
 
 pub struct Opciones {
     pub salida: PathBuf,
@@ -50,10 +51,7 @@ pub struct Motor {
 
 impl Motor {
     pub fn iniciar(opciones: Opciones, avisar: impl Fn(Aviso) + Send + Sync + 'static) -> Motor {
-        let motor = Motor {
-            seguir: Arc::new(AtomicBool::new(true)),
-            niveles: Default::default(),
-        };
+        let motor = Motor { seguir: Arc::new(AtomicBool::new(true)), niveles: Arc::default() };
         let (seguir, niveles) = (motor.seguir.clone(), motor.niveles.clone());
         thread::spawn(move || {
             let avisar = Arc::new(avisar);
@@ -70,6 +68,7 @@ impl Motor {
     }
 
     /// Pico de audio (0 a 1) desde la última consulta.
+    #[must_use]
     pub fn nivel(&self, pista: Pista) -> f32 {
         f32::from_bits(self.niveles[pista as usize].swap(0, Relaxed))
     }
@@ -78,12 +77,8 @@ impl Motor {
 type Wav = hound::WavWriter<std::io::BufWriter<File>>;
 
 fn crear_wav(ruta: String) -> Res<Wav> {
-    let formato = hound::WavSpec {
-        channels: 1,
-        sample_rate: HZ,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
+    let formato =
+        hound::WavSpec { channels: 1, sample_rate: HZ, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     Ok(Wav::create(ruta, formato)?)
 }
 
@@ -161,19 +156,8 @@ fn trabajar(
     Ok(())
 }
 
-/// `2026-12-31_02-45-10`, en hora local.
-pub fn fecha_para_archivo() -> String {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(hora: *mut [u16; 8]);
-    }
-    let mut h = [0u16; 8];
-    // SAFETY: SYSTEMTIME son ocho u16: año, mes, día de la semana, día, hora, minuto, segundo, ms.
-    unsafe { GetLocalTime(&mut h) };
-    format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", h[0], h[1], h[3], h[4], h[5], h[6])
-}
-
 /// La carpeta de Emily: la que contiene a `dist/`, donde queda el .exe.
+#[must_use]
 pub fn carpeta() -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -183,14 +167,15 @@ pub fn carpeta() -> PathBuf {
 
 impl Opciones {
     /// Los valores de siempre. Los nombres salen de `nombres.txt`, uno por línea, si existe.
+    #[must_use]
     pub fn por_defecto() -> Opciones {
         let base = carpeta();
         let nombres = std::fs::read_to_string(base.join("nombres.txt")).unwrap_or_default();
         Opciones {
-            salida: base.join("transcripciones").join(fecha_para_archivo() + ".txt"),
+            salida: base.join("transcripciones").join(windows::fecha_para_archivo() + ".txt"),
             idioma: "auto".into(),
             nombres: nombres.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
-            apps: audio::APPS_DE_REUNION.iter().map(|a| a.to_string()).collect(),
+            apps: audio::APPS_DE_REUNION.iter().map(ToString::to_string).collect(),
             modelos: base.join("../tinyasr/models"),
             wav: None,
         }

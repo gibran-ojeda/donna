@@ -42,7 +42,7 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Optio
 }
 
 fn mostrar_microfonos() -> Res<()> {
-    let _com = windows_core::init_mta()?;
+    windows_core::init_mta()?;
     let usos = audio::apps_con_microfono(&wasapi::DeviceEnumerator::new()?)?;
     if usos.is_empty() {
         println!("Ninguna app tiene abierto el micrófono.");
@@ -69,7 +69,7 @@ fn transcribir(o: Opciones, segundos: Option<u64>) -> Res<()> {
             Aviso::Escuchando if segundos.is_none() => eprintln!("Transcribiendo. Presiona Enter para terminar."),
             Aviso::Escuchando => eprintln!("Transcribiendo."),
             Aviso::Estado(p, Estado::Escuchando { dispositivo, app }) => {
-                eprintln!("{p:?}: {dispositivo}{}", app.map(|a| format!(" (lo abrió {a})")).unwrap_or_default());
+                eprintln!("{p:?}: {dispositivo}{}", app.map_or_else(String::new, |a| format!(" (lo abrió {a})")));
             }
             Aviso::Estado(p, estado) => eprintln!("{p:?}: {estado:?}"),
             Aviso::Linea(l) => println!("{l}"),

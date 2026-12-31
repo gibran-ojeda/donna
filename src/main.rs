@@ -101,7 +101,11 @@ impl Barra {
                 self.lineas.clear();
                 self.error = None;
                 let (tx, ctx) = (self.tx.clone(), ctx.clone());
-                let opciones = Opciones { idioma: self.idioma.into(), wav: std::env::var("EMILY_WAV").ok(), ..Opciones::por_defecto() };
+                let opciones = Opciones {
+                    idioma: self.idioma.into(),
+                    wav: std::env::var("EMILY_WAV").ok(),
+                    ..Opciones::por_defecto()
+                };
                 self.motor = Some(Motor::iniciar(opciones, move |aviso| {
                     let _ = tx.send(aviso);
                     ctx.request_repaint();
@@ -174,7 +178,13 @@ impl Barra {
             Fase::Guardando => ("Guardando…".to_string(), false),
         };
 
-        let r = boton(ui, "grabar", pos2(barra.left() + 30.0, y), 38.0, if activo { "Detener y guardar" } else { "Transcribir" });
+        let r = boton(
+            ui,
+            "grabar",
+            pos2(barra.left() + 30.0, y),
+            38.0,
+            if activo { "Detener y guardar" } else { "Transcribir" },
+        );
         ui.painter().circle_stroke(r.rect.center(), 14.0, Stroke::new(1.5, if activo { ROJO } else { TENUE }));
         if activo {
             ui.painter().rect_filled(Rect::from_center_size(r.rect.center(), Vec2::splat(10.0)), 2.5, ROJO);
@@ -216,7 +226,8 @@ impl Barra {
             let _ = std::process::Command::new("explorer").arg(carpeta).spawn();
         }
 
-        let r = boton(ui, "texto", pos2(derecha - 54.0, y), 30.0, if self.abierta { "Ocultar texto" } else { "Ver texto" });
+        let r =
+            boton(ui, "texto", pos2(derecha - 54.0, y), 30.0, if self.abierta { "Ocultar texto" } else { "Ver texto" });
         let (c, d) = (r.rect.center(), if self.abierta { -2.5 } else { 2.5 });
         ui.painter().line(vec![c + vec2(-5.0, -d), c + vec2(0.0, d), c + vec2(5.0, -d)], Stroke::new(1.6, TEXTO));
         if r.clicked() {
@@ -240,9 +251,15 @@ impl Barra {
         let (color, detalle) = match &self.estados[i] {
             None => (TENUE, "Sin grabar".to_string()),
             Some(Estado::Escuchando { dispositivo, app: None }) => (VERDE, dispositivo.clone()),
-            Some(Estado::Escuchando { dispositivo, app: Some(app) }) => (VERDE, format!("{dispositivo}\nLo abrió {app}")),
-            Some(Estado::EnEspera) => (TENUE, "En espera: se activa cuando Teams o Chrome abran el micrófono".to_string()),
-            Some(Estado::SinCancelacionDeEco) => (AMBAR, "Sin cancelación de eco: usa audífonos para no repetir la reunión".to_string()),
+            Some(Estado::Escuchando { dispositivo, app: Some(app) }) => {
+                (VERDE, format!("{dispositivo}\nLo abrió {app}"))
+            }
+            Some(Estado::EnEspera) => {
+                (TENUE, "En espera: se activa cuando Teams o Chrome abran el micrófono".to_string())
+            }
+            Some(Estado::SinCancelacionDeEco) => {
+                (AMBAR, "Sin cancelación de eco: usa audífonos para no repetir la reunión".to_string())
+            }
             Some(Estado::Error(e)) => (ROJO, e.clone()),
         };
         let zona = Rect::from_min_size(izquierda + vec2(-2.0, -16.0), vec2(88.0, 32.0));
@@ -317,10 +334,8 @@ fn boton(ui: &mut Ui, id: &str, centro: Pos2, lado: f32, ayuda: &str) -> Respons
 
 fn icono_carpeta(ui: &Ui, c: Pos2) {
     let puntos = [(-7.0, -5.0), (-2.0, -5.0), (0.0, -3.0), (7.0, -3.0), (7.0, 5.5), (-7.0, 5.5)];
-    ui.painter().add(egui::Shape::closed_line(
-        puntos.iter().map(|&(x, y)| c + vec2(x, y)).collect(),
-        Stroke::new(1.5, TEXTO),
-    ));
+    ui.painter()
+        .add(egui::Shape::closed_line(puntos.iter().map(|&(x, y)| c + vec2(x, y)).collect(), Stroke::new(1.5, TEXTO)));
 }
 
 fn reloj(t: Duration) -> String {

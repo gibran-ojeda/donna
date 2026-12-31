@@ -9,15 +9,18 @@ use tinyasr::{Event, Files, Models, Options, Session, Word, lid};
 
 use crate::audio::{HZ, Res};
 
+/// Muestras en un segundo de audio.
+const SEGUNDO: usize = HZ as usize;
+
 /// Idiomas entre los que elige `auto`.
 const IDIOMAS: [&str; 2] = ["es", "en"];
 /// Voz que hace falta para reconocer el idioma, y cada cuánto se revisa si ya la hay.
-const VOZ_MINIMA: usize = HZ as usize * 3 / 2;
-const REVISAR_IDIOMA: usize = HZ as usize / 2;
+const VOZ_MINIMA: usize = SEGUNDO * 3 / 2;
+const REVISAR_IDIOMA: usize = SEGUNDO / 2;
 /// Seguridad mínima para cambiar de idioma.
 const SEGURIDAD: f32 = 0.8;
 /// Con esta voz ya no se insiste: se queda el idioma actual hasta la siguiente frase.
-const VOZ_MAXIMA: usize = HZ as usize * 6;
+const VOZ_MAXIMA: usize = SEGUNDO * 6;
 
 pub struct Modelos {
     voz: Models,
@@ -41,12 +44,27 @@ pub fn cargar_modelos(carpeta: &Path) -> Res<Modelos> {
     Ok(Modelos { voz, idioma })
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a f32 le sobra precisión para mostrar segundos de una reunión")]
+fn a_segundos(muestras: usize) -> f32 {
+    muestras as f32 / SEGUNDO as f32
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "el valor se limita a cero o más, y el redondeo es menor que un bloque de audio"
+)]
+fn a_muestras(segundos: f32) -> usize {
+    (segundos.max(0.0) * SEGUNDO as f32) as usize
+}
+
 /// El más probable de `IDIOMAS` y su seguridad frente a los demás de la lista (0 a 1).
 /// `lid::Model::detect` no sirve aquí: su probabilidad también cuenta los idiomas de fuera.
 fn reconocer(modelo: &lid::Model, voz: &[f32]) -> (&'static str, f32) {
     let todos = modelo.predict_parallel(voz, lid::Mode::Fast);
     let p = IDIOMAS.map(|i| modelo.languages().iter().position(|l| l == i).map_or(0.0, |n| todos[n]));
-    let mejor = if p[1] > p[0] { 1 } else { 0 };
+    let mejor = usize::from(p[1] > p[0]);
     (IDIOMAS[mejor], p[mejor] / (p[0] + p[1]).max(f32::MIN_POSITIVE))
 }
 
@@ -78,7 +96,7 @@ impl Frases {
         if self.abierta.is_empty() {
             return None;
         }
-        let s = self.inicio as u64;
+        let s = a_muestras(self.inicio) / SEGUNDO;
         let texto = std::mem::take(&mut self.abierta);
         Some(format!("[{:02}:{:02}:{:02}] {}: {texto}", s / 3600, s / 60 % 60, s % 60, self.quien))
     }
@@ -115,10 +133,7 @@ impl Turno {
 
 fn abrir_sesion<'m>(modelos: &'m Modelos, idioma: &str, nombres: &[String]) -> Res<Session<'m>> {
     let reloj = Instant::now();
-    let opciones = Options {
-        clock: Some(Box::new(move || reloj.elapsed().as_secs_f64())),
-        ..Default::default()
-    };
+    let opciones = Options { clock: Some(Box::new(move || reloj.elapsed().as_secs_f64())), ..Default::default() };
     let mut sesion = Session::new(&modelos.voz, idioma, opciones)?;
     let nombres: Vec<&str> = nombres.iter().map(String::as_str).collect();
     sesion.set_context_phrases(&nombres, tinyasr::DEFAULT_CONTEXT_SCORE);
@@ -141,6 +156,7 @@ impl<'m> Transcriptor<'m> {
     }
 
     /// Lo que se va oyendo y todavía puede cambiar.
+    #[must_use]
     pub fn parcial(&self) -> String {
         let partes = [self.frases.abierta.as_str(), self.parcial.as_str()];
         partes.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
@@ -158,6 +174,7 @@ impl<'m> Transcriptor<'m> {
         Ok(lineas)
     }
 
+    #[must_use]
     pub fn terminar(mut self) -> Vec<String> {
         let eventos = self.sesion.finish();
         let mut lineas = self.lineas(eventos);
@@ -175,7 +192,7 @@ impl<'m> Transcriptor<'m> {
         let voz = self.modelos.idioma.speech(&t.audio).unwrap_or_default();
         if voz.is_empty() {
             // Puro silencio: basta con guardar el último segundo, por si ahí arranca la voz.
-            t.recortar((t.desde + t.audio.len()).saturating_sub(HZ as usize));
+            t.recortar((t.desde + t.audio.len()).saturating_sub(SEGUNDO));
             return Ok(Vec::new());
         }
         if voz.len() < VOZ_MINIMA {
@@ -188,7 +205,7 @@ impl<'m> Transcriptor<'m> {
         }
         let (audio, desde) = (t.audio.clone(), t.desde);
         self.sesion = abrir_sesion(self.modelos, idioma, &self.nombres)?;
-        self.base = desde as f32 / HZ as f32;
+        self.base = a_segundos(desde);
         self.parcial.clear();
         let mut lineas: Vec<String> = self.frases.cerrar().into_iter().collect();
         let eventos = self.sesion.push(&audio);
@@ -207,7 +224,7 @@ impl<'m> Transcriptor<'m> {
                     }
                     lineas.extend(self.frases.agregar(&palabras));
                     if let (Some(t), Some(ultima)) = (&mut self.auto, palabras.last()) {
-                        t.recortar((ultima.end * HZ as f32) as usize);
+                        t.recortar(a_muestras(ultima.end));
                         // Terminó la frase: la siguiente puede venir en otro idioma.
                         if self.frases.abierta.is_empty() {
                             t.resuelto = false;
@@ -238,14 +255,14 @@ mod tests {
     fn una_linea_por_frase() {
         let p = |t: &str, s: f32| Word { text: t.into(), start: s, end: s, join: false };
         let mut f = Frases { quien: "Yo", abierta: String::new(), inicio: 0.0 };
-        let lineas = f.agregar(&[p("Hola", 3661.0), p("Gibs.", 3662.0), p("Sigue", 3663.0)]);
-        assert_eq!(lineas, ["[01:01:01] Yo: Hola Gibs."]);
-        assert!(f.agregar(&[p("esto", 3664.0)]).is_empty());
+        let lineas = f.agregar(&[p("Hola", 3661.0), p("a todos.", 3662.0), p("Sigue", 3663.0)]);
+        assert_eq!(lineas, ["[01:01:01] Yo: Hola a todos."]);
+        assert_eq!(f.agregar(&[p("esto", 3664.0)]), Vec::<String>::new());
         assert_eq!(f.cerrar().as_deref(), Some("[01:01:03] Yo: Sigue esto"));
         assert_eq!(f.cerrar(), None);
     }
 
-    /// Para medir la calidad: EMILY_WAV=voz.wav (mono, 16 kHz) y `pruebas.exe --ignored --nocapture`.
+    /// Para medir la calidad: `EMILY_WAV=voz.wav` (mono, 16 kHz) y `pruebas.exe --ignored --nocapture`.
     #[test]
     #[ignore = "necesita los modelos y un WAV"]
     fn transcribe_un_wav() {
@@ -253,7 +270,7 @@ mod tests {
         assert_eq!((wav.spec().channels, wav.spec().sample_rate), (1, HZ));
         let audio: Vec<f32> = match wav.spec().sample_format {
             hound::SampleFormat::Float => wav.samples::<f32>().map(Result::unwrap).collect(),
-            hound::SampleFormat::Int => wav.samples::<i16>().map(|m| m.unwrap() as f32 / 32768.0).collect(),
+            hound::SampleFormat::Int => wav.samples::<i16>().map(|m| f32::from(m.unwrap()) / 32768.0).collect(),
         };
         let modelos = cargar_modelos(Path::new("../tinyasr/models")).unwrap();
         for idioma in ["es", "auto"] {
@@ -264,7 +281,7 @@ mod tests {
                 lineas.extend(t.escuchar(bloque).unwrap());
             }
             lineas.extend(t.terminar());
-            println!("== {idioma}: {:.1} s de audio en {:.1?}", audio.len() as f32 / HZ as f32, reloj.elapsed());
+            println!("== {idioma}: {:.1} s de audio en {:.1?}", a_segundos(audio.len()), reloj.elapsed());
             println!("{}", lineas.join("\n"));
         }
     }

@@ -13,7 +13,7 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 
 ## Uso
 
-- Compilar, desde WSL: `./compilar.sh`. Rust y mingw viven en la imagen de Docker `emily-build`.
+- Compilar, desde WSL: `./compilar.sh`. Revisar las reglas: `./revisar.sh`. Rust y mingw viven en la imagen de Docker `emily-build`.
 - Abrir `dist/emily.exe`. Necesita `../tinyasr/models` en su lugar.
 - `dist/emily-cli.exe --ayuda` hace lo mismo en la terminal; `emily-cli microfono` dice qué app usa el micrófono.
 - `nombres.txt` (opcional, uno por línea): nombres y apodos que debe reconocer mejor. Falta medir cuánto ayuda.
