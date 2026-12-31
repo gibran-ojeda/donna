@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use crate::audio::{self, Estado, Fuente};
 use crate::ritmo::Ganancia;
-use crate::transcribir::{self, Transcriptor};
+use crate::transcribir::{self, Quien, Transcriptor};
 use crate::{HZ, Res, windows};
 
 pub struct Opciones {
@@ -21,7 +21,10 @@ pub struct Opciones {
     pub nombres: Vec<String>,
     /// Apps que activan el micrófono.
     pub apps: Vec<String>,
+    /// Carpeta con los modelos de tinyasr.
     pub modelos: PathBuf,
+    /// Archivo del modelo de huella de voz.
+    pub huella: PathBuf,
     /// Guarda también el audio en `<prefijo>-compu.wav` y `<prefijo>-microfono.wav`.
     pub wav: Option<String>,
 }
@@ -94,7 +97,7 @@ fn trabajar(
     niveles: &Arc<[AtomicU32; 2]>,
     avisar: &Arc<impl Fn(Aviso) + Send + Sync + 'static>,
 ) -> Res<()> {
-    let modelos = transcribir::cargar_modelos(&o.modelos)?;
+    let modelos = transcribir::cargar_modelos(&o.modelos, &o.huella)?;
     if let Some(carpeta) = o.salida.parent() {
         std::fs::create_dir_all(carpeta)?;
     }
@@ -104,8 +107,8 @@ fn trabajar(
     let inicio = Instant::now();
     let mut pistas = Vec::new();
     for (pista, fuente, maxima, quien, nombre) in [
-        (Pista::Compu, Fuente::Compu, GANANCIA_COMPU, "Reunión", "compu"),
-        (Pista::Microfono, Fuente::Microfono { apps: o.apps }, GANANCIA_MICROFONO, "Yo", "microfono"),
+        (Pista::Compu, Fuente::Compu, GANANCIA_COMPU, Quien::Reunion, "compu"),
+        (Pista::Microfono, Fuente::Microfono { apps: o.apps }, GANANCIA_MICROFONO, Quien::Yo, "microfono"),
     ] {
         let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
         let transcriptor = Transcriptor::nuevo(&modelos, &o.idioma, quien, &o.nombres)?;
@@ -156,7 +159,7 @@ fn trabajar(
         }
     }
     for (_, transcriptor, wav, _) in pistas {
-        guardar(transcriptor.terminar())?;
+        guardar(transcriptor.terminar()?)?;
         if let Some(wav) = wav {
             wav.finalize()?;
         }
@@ -185,6 +188,7 @@ impl Opciones {
             nombres: nombres.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
             apps: audio::APPS_DE_REUNION.iter().map(ToString::to_string).collect(),
             modelos: base.join("../tinyasr/models"),
+            huella: base.join("modelos/voxceleb_CAM++.onnx"),
             wav: None,
         }
     }

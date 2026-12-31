@@ -4,17 +4,17 @@ Mini app que escucha el audio de las reuniones, lo transcribe y lo va guardando 
 
 ## Alcance uno (MVP): solo audio
 
-- Audio de la compu (WASAPI loopback) y micrófono, cada uno en su pista: "Reunión" y "Yo".
+- Audio de la compu (WASAPI loopback) y micrófono, cada uno en su pista: "Persona N" (o "Reunión" si no se sabe quién) y "Yo".
 - El micrófono se capta solo mientras Teams o Chrome (Meet) lo tengan abierto.
 - Transcripción en vivo con tinyasr, en CPU. Español e inglés, reconocidos en cada frase.
 - Barrita flotante. Cada frase se guarda al momento en `transcripciones/<fecha>.txt`.
 
-Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombres, apodos, temas, peticiones) y saber quién habla a partir de la ventana de la reunión.
+Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombres, apodos, temas, peticiones) y ponerle nombre a cada "Persona N" a partir de la ventana de la reunión.
 
 ## Uso
 
 - Compilar, desde WSL: `./compilar.sh`. Revisar las reglas: `./revisar.sh`. Rust y mingw viven en la imagen de Docker `emily-build`.
-- Abrir `dist/emily.exe`. Necesita `../tinyasr/models` en su lugar.
+- Abrir `dist/emily.exe`. Necesita `../tinyasr/models` y `modelos/voxceleb_CAM++.onnx` en su lugar.
 - `dist/emily-cli.exe --ayuda` hace lo mismo en la terminal; `emily-cli microfono` dice qué app usa el micrófono.
 - `nombres.txt` (opcional, uno por línea): nombres y apodos que debe reconocer mejor. Falta medir cuánto ayuda.
 - Calidad con un WAV propio (mono, 16 kHz): `EMILY_WAV=voz.wav dist/pruebas.exe --ignored --nocapture`.
@@ -29,6 +29,10 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - El volumen se empareja antes del modelo. Medido el 2026-12-31: con bocinas Bluetooth, bajar el volumen del sistema dejó el audio capturado en 0.0002 de pico y se perdían frases completas.
 - El micrófono se abre como "comunicaciones" para que Windows quite el eco de las bocinas.
 - Idioma: tinylid decide con 1.5 s de voz. Si cambió, la frase se repite en una sesión nueva. `lid::Model::detect` da una seguridad que cuenta otros idiomas, por eso se compara solo español contra inglés.
+- Huella de voz: CAM++ (Apache 2.0, 29 MB) con tract, un motor de ONNX en Rust puro. Las bandas de frecuencia se calculan aquí, igual que Kaldi; las huellas coinciden con las de onnxruntime hasta la cuarta cifra.
+- Parecido mínimo 0.4 para ser la misma persona. Medido el 2026-12-31 con cuatro conversaciones públicas: con 0.4 a 0.5 acierta en dos y junta a las dos personas de una tercera, que comparten cuarto; con 0.55 las separa, pero inventa personas en las otras.
+- En vivo en la laptop (16 hilos), con un minuto de cuatro voces: 0.7 núcleos en promedio, cerca del 4 % del procesador, y 145 MB de memoria. Una de once frases etiquetadas quedó con la persona equivocada.
+- Dar de alta a alguien pide 1.5 s de voz. Una frase más corta que no se parece a nadie dice "Reunión", en vez de adivinar.
 
 ## Límites conocidos
 
@@ -36,7 +40,9 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - Chrome cuenta completo: cualquier página que abra el micrófono lo activa, no solo Meet.
 - Silenciarse en Teams o Meet quizá no cierre el micrófono; en ese caso Emily seguiría transcribiendo la voz. Falta probarlo en una llamada.
 - Falta confirmar con qué proceso abre el micrófono el Teams actual.
-- No separa a las personas de la reunión.
+- Personas: una frase tiene una sola etiqueta, aunque dos hablen encima. Las voces parecidas grabadas con el mismo micrófono se pueden juntar.
+- Las huellas viven solo en memoria: "Persona 1" de una reunión no es la misma de la siguiente.
+- La huella se probó con voces reales en inglés y chino, y sintéticas en español. Falta una reunión real en español.
 
 ## tinyasr
 

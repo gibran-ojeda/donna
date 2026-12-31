@@ -6,6 +6,8 @@ Emily usa, sin incluirlos en este repositorio:
 - tinyasr (https://github.com/dkaraush/tinyasr), código y modelos, Apache License 2.0.
   Sus modelos se entrenaron sobre todo con YODAS v3 (ESPnet, CC BY 3.0).
 - Silero VAD (https://github.com/snakers4/silero-vad), licencia MIT, distribuido con tinyasr.
+- CAM++ entrenado con VoxCeleb, de WeSpeaker (https://github.com/wenet-e2e/wespeaker),
+  Apache License 2.0 según su ficha en Hugging Face.
 
 La detección de idioma en las pausas se inspiró en
 tinyasr-blood (https://github.com/grigio/tinyasr-blood), licencia MIT.

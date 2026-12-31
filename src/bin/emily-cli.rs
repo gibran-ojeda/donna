@@ -16,6 +16,7 @@ Uso: emily-cli [opciones]    Transcribe hasta que presiones Enter
   --nombres A,B      Nombres, apodos o términos que debe reconocer mejor
   --apps A,B         Apps que activan el micrófono (por defecto, Teams y Chrome)
   --modelos CARPETA  Modelos de tinyasr (por defecto, ../tinyasr/models)
+  --huella ARCHIVO   Modelo de huella de voz (por defecto, modelos/voxceleb_CAM++.onnx)
   --segundos N       Termina solo después de N segundos
   --wav PREFIJO      Guarda también el audio: PREFIJO-compu.wav y PREFIJO-microfono.wav";
 
@@ -34,6 +35,7 @@ fn leer_opciones(mut args: impl Iterator<Item = String>) -> Res<(Opciones, Optio
             "--nombres" => o.nombres = lista(&valor()?),
             "--apps" => o.apps = lista(&valor()?),
             "--modelos" => o.modelos = valor()?.into(),
+            "--huella" => o.huella = valor()?.into(),
             "--segundos" => segundos = Some(valor()?.parse()?),
             "--wav" => o.wav = Some(valor()?),
             _ => return Err(format!("no conozco la opción {opcion}\n\n{AYUDA}").into()),
