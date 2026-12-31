@@ -1,4 +1,4 @@
-//! Mantiene el audio al paso del reloj, rellenando con silencio lo que Windows no entrega.
+//! Prepara el audio capturado: lo mantiene al paso del reloj y a un volumen parejo.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -56,6 +56,38 @@ pub(crate) fn sacar_muestras(bytes: &mut VecDeque<u8>) -> Vec<f32> {
     muestras.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
+/// Pico al que se lleva la voz.
+const PICO_IDEAL: f32 = 0.3;
+/// Por debajo de esto no hay voz, ni con el volumen casi en cero.
+const PISO: f32 = 2e-5;
+/// Lo que conserva el pico recordado tras una muestra con sonido: baja a la mitad en 5 s.
+const OLVIDO: f32 = 0.999_991_3;
+
+/// Sube el audio que llega bajito. En algunas salidas, como las bocinas Bluetooth, Windows
+/// entrega el audio con el volumen del sistema ya aplicado, y así el modelo pierde frases.
+pub(crate) struct Ganancia {
+    maxima: f32,
+    pico: f32,
+}
+
+impl Ganancia {
+    pub(crate) fn nueva(maxima: f32) -> Self {
+        Ganancia { maxima, pico: 0.0 }
+    }
+
+    pub(crate) fn aplicar(&mut self, bloque: &mut [f32]) {
+        for m in bloque {
+            let nivel = m.abs();
+            if nivel > PISO {
+                self.pico = nivel.max(self.pico * OLVIDO);
+            }
+            if self.pico > 0.0 {
+                *m *= (PICO_IDEAL / self.pico).clamp(1.0, self.maxima);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +137,44 @@ mod tests {
         let mut b: VecDeque<u8> = 0.5f32.to_le_bytes().into_iter().chain([1, 2]).collect();
         assert_eq!(sacar_muestras(&mut b), vec![0.5]);
         assert_eq!(b.len(), 2);
+    }
+
+    fn pico(audio: &[f32]) -> f32 {
+        audio.iter().fold(0.0, |p, m| p.max(m.abs()))
+    }
+
+    /// Un segundo de tono de 200 Hz.
+    fn tono(volumen: f32) -> Vec<f32> {
+        (0..16_000u16).map(|n| volumen * (f32::from(n) * 0.078_54).sin()).collect()
+    }
+
+    #[test]
+    fn sube_lo_bajito_sin_saturar_cuando_suben_el_volumen() {
+        let mut g = Ganancia::nueva(10_000.0);
+        let mut bajo = tono(0.0002);
+        g.aplicar(&mut bajo);
+        assert!((pico(&bajo) - PICO_IDEAL).abs() < 0.01);
+        let mut alto = tono(0.8);
+        g.aplicar(&mut alto);
+        assert!(pico(&alto) <= 0.801);
+    }
+
+    #[test]
+    fn no_toca_lo_que_ya_suena_bien_ni_el_silencio() {
+        let mut g = Ganancia::nueva(10_000.0);
+        let mut normal = tono(0.5);
+        g.aplicar(&mut normal[4000..]);
+        assert!((pico(&normal) - 0.5).abs() < 0.001);
+        let mut silencio = vec![0.0; 160];
+        g.aplicar(&mut silencio);
+        assert_eq!(silencio, [0.0; 160]);
+    }
+
+    #[test]
+    fn respeta_la_ganancia_maxima() {
+        let mut g = Ganancia::nueva(20.0);
+        let mut bajo = tono(0.001);
+        g.aplicar(&mut bajo);
+        assert!((pico(&bajo) - 0.02).abs() < 0.001);
     }
 }

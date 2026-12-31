@@ -26,13 +26,13 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - Cuando nada suena, Windows no entrega muestras: se rellena con silencio para conservar los tiempos.
 - Mientras llega audio no se mete silencio salvo con más de 1 s de retraso: antes se colaban cortes de 0.1 s a media palabra.
 - Buffer de captura de 2 s, por si la compu se atora.
+- El volumen se empareja antes del modelo. Medido el 2026-12-31: con bocinas Bluetooth, bajar el volumen del sistema dejó el audio capturado en 0.0002 de pico y se perdían frases completas.
 - El micrófono se abre como "comunicaciones" para que Windows quite el eco de las bocinas.
 - Idioma: tinylid decide con 1.5 s de voz. Si cambió, la frase se repite en una sesión nueva. `lid::Model::detect` da una seguridad que cuenta otros idiomas, por eso se compara solo español contra inglés.
 
 ## Límites conocidos
 
 - Frases de menos de 1.5 s se quedan con el idioma anterior, y no se cubren cambios a media frase.
-- Con volumen muy bajo se pierden nombres.
 - Chrome cuenta completo: cualquier página que abra el micrófono lo activa, no solo Meet.
 - Silenciarse en Teams o Meet quizá no cierre el micrófono; en ese caso Emily seguiría transcribiendo la voz. Falta probarlo en una llamada.
 - Falta confirmar con qué proceso abre el micrófono el Teams actual.

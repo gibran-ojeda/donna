@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Instant;
 
 use crate::audio::{self, Estado, Fuente};
+use crate::ritmo::Ganancia;
 use crate::transcribir::{self, Transcriptor};
 use crate::{HZ, Res, windows};
 
@@ -42,6 +43,11 @@ pub enum Aviso {
     /// Terminó; con el error, si lo hubo.
     Fin(Result<(), String>),
 }
+
+/// Cuánto se puede subir cada pista. El silencio de la compu es perfecto; el del micrófono
+/// trae ruido del cuarto, y subirlo de más lo convertiría en voz falsa.
+const GANANCIA_COMPU: f32 = 10_000.0;
+const GANANCIA_MICROFONO: f32 = 20.0;
 
 /// Una transcripción en marcha.
 pub struct Motor {
@@ -97,21 +103,23 @@ fn trabajar(
     let (tx, rx) = mpsc::channel();
     let inicio = Instant::now();
     let mut pistas = Vec::new();
-    for (pista, fuente, quien, nombre) in [
-        (Pista::Compu, Fuente::Compu, "Reunión", "compu"),
-        (Pista::Microfono, Fuente::Microfono { apps: o.apps }, "Yo", "microfono"),
+    for (pista, fuente, maxima, quien, nombre) in [
+        (Pista::Compu, Fuente::Compu, GANANCIA_COMPU, "Reunión", "compu"),
+        (Pista::Microfono, Fuente::Microfono { apps: o.apps }, GANANCIA_MICROFONO, "Yo", "microfono"),
     ] {
         let wav = o.wav.as_ref().map(|p| crear_wav(format!("{p}-{nombre}.wav"))).transpose()?;
         let transcriptor = Transcriptor::nuevo(&modelos, &o.idioma, quien, &o.nombres)?;
         pistas.push((pista, transcriptor, wav, String::new()));
 
         let (tx, seguir, niveles, avisar) = (tx.clone(), seguir.clone(), niveles.clone(), avisar.clone());
+        let mut ganancia = Ganancia::nueva(maxima);
         thread::spawn(move || {
             let r = audio::capturar(
                 &fuente,
                 inicio,
                 |estado| avisar(Aviso::Estado(pista, estado)),
-                |bloque| {
+                |mut bloque| {
+                    ganancia.aplicar(&mut bloque);
                     let pico = bloque.iter().fold(0f32, |p, m| p.max(m.abs()));
                     // En f32 no negativos, comparar los bits equivale a comparar los valores.
                     niveles[pista as usize].fetch_max(pico.to_bits(), Relaxed);
