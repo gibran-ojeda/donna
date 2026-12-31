@@ -12,7 +12,7 @@ Si algo falla, el trabajo no está terminado: se corrige, o se dice qué quedó 
 
 | Paso | En simple | Límite | Herramienta |
 | --- | --- | --- | --- |
-| Commits | El asunto sigue el formato de abajo. | Todos los de la rama | `git log` |
+| Commits | El asunto sigue el formato de abajo. | Todos desde que existen estas reglas | `git log` |
 | Secretos | Que no haya llaves ni contraseñas, ni ahora ni en el historial. | 0 | `gitleaks` |
 | Duplicado | Que no haya código copiado y pegado. | 3 % | `jscpd` |
 | Formato | Todo el código se ve igual, sin discutir estilos. | 120 letras por línea | `rustfmt` |
@@ -40,6 +40,14 @@ La cobertura no cuenta la barrita, la terminal ni lo que habla directo con Windo
 - Los commits son locales. No se hace `push`, ni se abre un PR, ni se borra nada sin que el responsable lo pida.
 - Si un cambio modifica cómo se usa Emily, el README se actualiza en el mismo cambio, junto con la fecha de su última línea.
 - Al terminar se reporta qué se hizo, qué se probó, qué reglas no se cumplieron y qué falta.
+
+## Publicar una versión
+
+1. En una rama, cambia `version` en `Cargo.toml` y escribe `notas/versiones/<versión>.md`, que será el texto de la versión.
+2. Abre el PR. GitHub lo revisa, arma el `.zip` y lo prueba en un Windows limpio.
+3. **Al hacer merge a `main`, GitHub publica esa versión sola.** Si la versión no cambió, o algo falla, no publica nada.
+
+En GitHub no hay voces en español, así que ahí no corren las pruebas que transcriben ni la cobertura. Por eso `./revisar.sh` se corre siempre en local antes del PR.
 
 ## Commits
 

@@ -2,7 +2,7 @@
 FROM rust:1.101-slim-trixie
 ARG DENY=cargo-deny-0.22.3-x86_64-unknown-linux-musl
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git gcc-mingw-w64-x86-64 \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gcc-mingw-w64-x86-64 zip \
  && rm -rf /var/lib/apt/lists/* \
  && rustup target add x86_64-pc-windows-gnu \
  && rustup component add clippy rustfmt llvm-tools

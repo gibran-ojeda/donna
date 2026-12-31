@@ -1,0 +1,4 @@
+7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20  ../tinyasr/models/en-es-it-pt.tzf.gz
+4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  ../tinyasr/models/silero_vad.onnx.gz
+3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79  ../tinyasr/models/tinylid.bin.gz
+b50810498b5bcf5773d086f6993d344476bd0c88b566a41e8d801aaf8461efad  modelos/voxceleb_CAM++.onnx

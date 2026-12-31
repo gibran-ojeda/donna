@@ -10,41 +10,47 @@ La idea es que puedas poner atención a la reunión y tener a la mano lo que se 
 - Distingue a los demás por su voz: "Persona 1", "Persona 2"... Si una frase es muy corta para saberlo, dice "Reunión".
 - Activa el micrófono solo mientras Teams o Chrome lo tienen abierto. En Ajustes lo puedes dejar siempre abierto, para dictar o grabar una plática en persona; ahí también separa las voces.
 - Reconoce español e inglés en cada frase.
+- Avisa en la barrita si oye voz y no logra escribirla, o si se está atrasando.
 - Guarda cada frase al momento, en un archivo de texto por junta. La primera vez te pregunta en qué carpeta, y la puedes cambiar en Ajustes.
 
 ## Punto de partida
 
 El reconocimiento de voz es de [tinyasr](https://github.com/dkaraush/tinyasr), un modelo pequeño y rápido hecho para correr en cualquier dispositivo. Para distinguir voces usa CAM++, de [WeSpeaker](https://github.com/wenet-e2e/wespeaker). Emily les pone encima la captura de audio de Windows, el guardado y la barrita.
 
-## Cómo probarla
+## Cómo instalarla
 
-Necesitas Windows 11 y WSL con Docker y Git. Dentro de WSL, deja las dos carpetas juntas:
+1. Baja el `.zip` de la [última versión](https://github.com/gibran-ojeda/emily/releases/latest) y descomprímelo completo. No separes `emily.exe` de la carpeta `modelos`.
+2. Abre `emily.exe` y presiona el botón rojo.
+
+Windows puede avisar que "protegió su PC", porque el programa no está firmado. Elige *Más información* y luego *Ejecutar de todas formas*, o compílala tú.
+
+## Cómo compilarla
+
+Necesitas Windows 11 y WSL con Docker y Git. Usa un disco de Windows (`/mnt/c/...`), porque el programa corre ahí. Dentro de WSL:
 
 ```sh
-git clone --depth 1 --filter=blob:none --sparse https://github.com/dkaraush/tinyasr.git
-git -C tinyasr sparse-checkout set --no-cone '/*' '!/models/*' '/models/en-es-it-pt.tzf.gz' '/models/silero_vad.onnx.gz' '/models/tinylid.bin.gz' '!/web/'
+git clone https://github.com/gibran-ojeda/emily.git
 cd emily
-curl -fL --create-dirs -o modelos/voxceleb_CAM++.onnx https://huggingface.co/Wespeaker/wespeaker-voxceleb-campplus/resolve/acf623ad8ca746e50baa432255cf8fc57c669c45/voxceleb_CAM++.onnx
-echo "b50810498b5bcf5773d086f6993d344476bd0c88b566a41e8d801aaf8461efad  modelos/voxceleb_CAM++.onnx" | sha256sum -c
+./preparar.sh   # baja tinyasr junto a esta carpeta, y los modelos
 ./compilar.sh
 ```
 
-Luego abre `dist/emily.exe` y presiona el botón rojo. Si mueves `emily.exe` a otro lugar, pon junto a él una carpeta `modelos` con los cuatro archivos de modelos. Deja las carpetas en un disco de Windows (`/mnt/c/...`), porque el programa corre ahí.
+Luego abre `dist/emily.exe`. Con `./empaquetar.sh` armas el mismo `.zip` que se publica.
 
 ## Que un agente te acompañe
 
-`dist/emily-mcp.exe` es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. No abre puertos, encuentra solo la carpeta que elegiste en la barrita y lo único que cambia es a qué proyecto pertenece cada junta.
+`emily-mcp.exe`, que viene junto a `emily.exe`, es un servidor MCP: deja que Claude, Codex u otro agente lea la transcripción mientras la junta sigue. No abre puertos, encuentra solo la carpeta que elegiste en la barrita y lo único que cambia es a qué proyecto pertenece cada junta.
 
 Se conecta una vez y sirve en todos tus proyectos. En Claude Code, desde PowerShell y con la ruta donde tengas Emily:
 
 ```powershell
-claude mcp add --scope user emily -- "C:\ruta\a\emily\dist\emily-mcp.exe"
+claude mcp add --scope user emily -- "C:\ruta\a\Emily\emily-mcp.exe"
 ```
 
 En la app de Claude, ve a Configuración > Desarrollador > Editar configuración, agrega esto y reinicia la app:
 
 ```json
-{ "mcpServers": { "emily": { "command": "C:\\ruta\\a\\emily\\dist\\emily-mcp.exe" } } }
+{ "mcpServers": { "emily": { "command": "C:\\ruta\\a\\Emily\\emily-mcp.exe" } } }
 ```
 
 Presiona el botón rojo de Emily, abre el agente en el proyecto de esa junta y pídele: *"Conéctate a Emily, acompaña esta junta y avísame solo si hay algo que deba tener en cuenta"*.

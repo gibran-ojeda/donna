@@ -14,7 +14,7 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 ## Uso
 
 - Compilar, desde WSL: `./compilar.sh`. Revisar las reglas: `./revisar.sh`. Rust y mingw viven en la imagen de Docker `emily-build`.
-- Abrir `dist/emily.exe`. Necesita `../tinyasr/models` y `modelos/voxceleb_CAM++.onnx` en su lugar.
+- Abrir `dist/emily.exe`. Usa la carpeta `modelos` que tenga junto; si no hay, `../tinyasr/models` y `modelos/voxceleb_CAM++.onnx`, que baja `./preparar.sh`.
 - `dist/emily-cli.exe --ayuda` hace lo mismo en la terminal; `emily-cli microfono` dice qué app usa el micrófono.
 - `dist/emily-mcp.exe [carpeta]`: servidor MCP sobre la carpeta elegida. Cómo conectarlo está en el README.
 - `nombres.txt` (opcional, uno por línea): nombres y apodos que debe reconocer mejor. Falta medir cuánto ayuda.
@@ -33,6 +33,8 @@ Después, fuera de este alcance: capturas de pantalla por reglas (tiempo, nombre
 - Huella de voz: CAM++ (Apache 2.0, 29 MB) con tract, un motor de ONNX en Rust puro. Las bandas de frecuencia se calculan aquí, igual que Kaldi; las huellas coinciden con las de onnxruntime hasta la cuarta cifra.
 - Parecido mínimo 0.4 para ser la misma persona. Medido el 2026-12-31 con cuatro conversaciones públicas: con 0.4 a 0.5 acierta en dos y junta a las dos personas de una tercera, que comparten cuarto; con 0.55 las separa, pero inventa personas en las otras.
 - En vivo en la laptop (16 hilos), con un minuto de cuatro voces: 0.7 núcleos en promedio, cerca del 4 % del procesador, y 145 MB de memoria. Una de once frases etiquetadas quedó con la persona equivocada.
+- A quien se le han oído menos de 2.5 s basta parecerse 0.25: con una huella tan corta, el "hola, hola" del principio contaba como otra persona. En cinco grabaciones de prueba no juntó a nadie más.
+- Si se oyen 3 s de voz y no sale ni una palabra, el audio pendiente se repite en español e inglés, y sigue el que saque más texto. Antes, un idioma mal reconocido podía dejar a Emily muda: el idioma se revisa al terminar una frase, y sin texto no terminaba ninguna. Medido el 2026-12-31 con una plática en inglés atorada en español: antes salían 5 de 11 frases, dos de ellas mal; ahora, las 11. Si tampoco así sale texto, la barrita avisa.
 - Dar de alta a alguien pide 1.5 s de voz. Una frase más corta que no se parece a nadie dice "Reunión", en vez de adivinar.
 - MCP escrito a mano sobre stdio: son pocos mensajes, y las librerías que hay traen `tokio`, que `deny.toml` bloquea. Habla la versión 2026-07-28 y las anteriores, porque los agentes todavía usan ambas.
 - `leer` espera hasta 30 s a que haya algo nuevo, para no gastar consultas vacías. El agente lleva la cuenta con `desde`; el servidor no la guarda.

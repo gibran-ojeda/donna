@@ -1,5 +1,6 @@
 #!/bin/bash
 # Desde WSL: ./revisar.sh  ->  aplica las reglas de CONTRIBUTING.md y deja el resultado en reportes/.
+# En GitHub (CI=true) no hay voces en español: se saltan las pruebas que transcriben y, con ellas, la cobertura.
 set -eo pipefail
 cd "$(dirname "$0")"
 COBERTURA_MINIMA=80
@@ -17,7 +18,10 @@ en_docker() {
 
 revisar() {
   echo "== commits"
-  if git log main..HEAD --format=%s | grep -vE "$COMMIT"; then
+  # Desde que existen estas reglas; los merges los nombra GitHub.
+  local reglas
+  reglas=$(git log --diff-filter=A --format=%H -- revisar.sh | tail -1)
+  if git log --no-merges "$reglas..HEAD" --format=%s | grep -vE "$COMMIT"; then
     echo "Esos asuntos no siguen el formato."
     return 1
   fi
@@ -30,7 +34,7 @@ revisar() {
   docker run --rm -v "$PWD/src:/src:ro" "$NODE" npx --yes jscpd@4.0.5 /src --threshold "$DUPLICADO_MAXIMO" --reporters console
 
   mkdir -p dist
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File pruebas/voces.ps1 dist/voces
+  [ -n "$CI" ] || powershell.exe -NoProfile -ExecutionPolicy Bypass -File pruebas/voces.ps1 dist/voces
   docker build -q -t emily-build - < Dockerfile
   en_docker bash -eo pipefail -c '
     echo "== formato";   cargo fmt --check
@@ -38,6 +42,10 @@ revisar() {
     echo "== librerías"; cargo deny check
 
     echo "== pruebas"
+    if [ -n "$3" ]; then
+      cargo test --release --locked --lib --target x86_64-unknown-linux-gnu --target-dir /compilado/cobertura
+      exit
+    fi
     # Solo se mide Emily: medir también tinyasr haría lentísimo el modelo.
     printf "%s\n" "#!/bin/sh" "exec \"\$@\" -C instrument-coverage" > /tmp/medir
     chmod +x /tmp/medir
@@ -51,12 +59,13 @@ revisar() {
     "$llvm/llvm-profdata" merge -sparse /tmp/c.profraw -o /tmp/c.profdata
     "$llvm/llvm-cov" report "$prueba" -instr-profile=/tmp/c.profdata --ignore-filename-regex="$1" | tee /tmp/c.txt
     awk -v m="$2" "/^TOTAL/ { v = \$10 + 0; ok = v >= m; print \"Líneas cubiertas: \" v \"% (mínimo \" m \"%)\" } END { exit !ok }" /tmp/c.txt
-  ' _ "$SIN_COBERTURA" "$COBERTURA_MINIMA"
+  ' _ "$SIN_COBERTURA" "$COBERTURA_MINIMA" "${CI:-}"
   echo "Todo en orden."
 }
 
 mkdir -p reportes
-reporte="reportes/$(date +%Y-%m-%d-%H%M%S)-$(git branch --show-current | tr / -).txt"
+rama=$(git branch --show-current | tr / -)
+reporte="reportes/$(date +%Y-%m-%d-%H%M%S)-${rama:-sin-rama}.txt"
 echo "Reporte: $reporte"
 # En un subproceso con su propio -e: dentro de una tubería, el fallo de un paso debe detener el resto.
 (set -eo pipefail; revisar) 2>&1 | tee "$reporte"
