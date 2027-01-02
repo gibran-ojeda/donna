@@ -16,6 +16,8 @@ mod ritmo;
 pub mod transcribir;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::copiar;
 
 use std::path::PathBuf;
 
