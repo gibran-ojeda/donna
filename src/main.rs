@@ -90,8 +90,8 @@ struct Barra {
     idioma: &'static str,
     panel: Panel,
     cerrar_al_guardar: bool,
-    /// Cuándo se copió el mensaje para el agente.
-    copiado: Option<Instant>,
+    /// Cuándo se copió el mensaje para el agente, y si se pudo.
+    copiado: Option<(Instant, bool)>,
     lineas: Vec<String>,
     parciales: [String; 2],
     niveles: [f32; 2],
@@ -406,14 +406,20 @@ impl Barra {
 
     /// Copia el mensaje con el que un agente se conecta solo.
     fn conectar_agente(&mut self, ui: &mut Ui) {
-        let copiado = self.copiado.is_some_and(|t| t.elapsed() < Duration::from_secs(4));
+        let reciente = self.copiado.filter(|(t, _)| t.elapsed() < Duration::from_secs(4));
+        let texto = match reciente {
+            None => "Copiar mensaje",
+            Some((_, true)) => "Copiado",
+            Some((_, false)) => "No se pudo, intenta otra vez",
+        };
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Tu agente de IA").color(TEXTO).size(14.0));
-            if opcion(ui, if copiado { "Copiado" } else { "Copiar mensaje" }, copiado).clicked() {
+            if opcion(ui, texto, reciente.is_some()).clicked() {
                 let programa = std::env::current_exe().unwrap_or_default().with_file_name("donna-mcp.exe");
-                ui.ctx().copy_text(invitacion(&programa));
+                // No se usa el de egui: sin su extensión `clipboard` solo copia dentro de Donna, y no avisa si falla.
+                let copiado = donna::copiar(&invitacion(&programa));
                 ui.ctx().request_repaint_after(Duration::from_secs(4));
-                self.copiado = Some(Instant::now());
+                self.copiado = Some((Instant::now(), copiado));
             }
         });
         let detalle = "Pégaselo a Claude, ChatGPT o Codex, y se conecta a Donna.";
