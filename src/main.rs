@@ -29,9 +29,12 @@ const VERDE: Color32 = Color32::from_rgb(76, 201, 140);
 const AMBAR: Color32 = Color32::from_rgb(240, 180, 70);
 
 fn main() -> eframe::Result {
+    // Para la ventana y la barra de tareas; el del archivo .exe lo pone build.rs.
+    let icono = eframe::icon_data::from_png_bytes(include_bytes!("../icono/donna.png")).unwrap_or_default();
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Donna")
+            .with_icon(icono)
             .with_inner_size([ANCHO, ALTO])
             .with_decorations(false)
             .with_transparent(true)

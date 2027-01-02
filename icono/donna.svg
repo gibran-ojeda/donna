@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Donna">
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A9481F"/>
+      <stop offset=".45" stop-color="#CC632E"/>
+      <stop offset="1" stop-color="#A3431C"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#94391A"/>
+      <stop offset=".5" stop-color="#B04E22"/>
+      <stop offset="1" stop-color="#883315"/>
+    </linearGradient>
+  </defs>
+  <!-- lado derecho -->
+  <path fill="url(#b)" d="M120 12C168 2 200 28 207 70C211 96 211 112 221 126C227 135 236 139 246 138C242 149 234 154 226 154C236 170 242 184 239 202C236 222 222 236 204 250C205 243 204 238 201 233C195 240 188 244 178 246C184 226 160 212 158 184C156 160 172 148 172 120C172 90 156 62 118 42Z"/>
+  <!-- lado izquierdo, con el fleco que cruza la frente -->
+  <path fill="url(#a)" d="M152 14C112 -2 70 14 54 54C45 78 48 100 38 118C32 128 22 133 10 131C14 143 23 149 32 149C20 166 14 182 17 202C20 224 36 238 56 252C55 245 56 239 59 234C65 242 73 246 84 248C76 228 104 214 104 184C104 160 84 148 83 122C82 90 128 76 152 14Z"/>
+  <!-- mechones -->
+  <path fill="#E98A4C" d="M134 20C98 22 70 46 66 84C63 118 82 142 75 168C69 190 46 200 48 228C56 204 82 196 88 172C95 144 73 120 76 88C79 56 104 36 134 20Z"/>
+  <path fill="#8A3415" d="M52 98C52 126 60 142 50 160C42 176 28 184 30 208C36 190 52 182 59 164C66 144 54 124 52 98Z"/>
+  <path fill="#D4733A" d="M164 28C184 44 192 70 192 98C192 130 176 150 181 174C186 196 212 202 212 228C220 202 196 192 192 172C188 150 203 130 202 98C201 64 188 40 164 28Z"/>
+</svg>
